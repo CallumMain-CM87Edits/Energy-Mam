@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Energy Media Library</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<header><div class="brandmark"><span class="mark">E</span><div><strong>Energy Media Library</strong><small>LucidLink Classic · Internal pilot</small></div></div><span class="private">Private catalogue</span></header>
+<main>
+ <section class="intro"><div><h1>Find your footage.</h1><p>Search Energy Voice and E-FWD video assets, then open the original in LucidLink.</p></div><div id="summary" aria-live="polite">Loading catalogue…</div></section>
+ <section class="toolbar" aria-label="Search and filter">
+ <label class="search"><span>Search</span><input id="q" type="search" placeholder="Filename, folder or asset ID" autocomplete="off"></label>
+ <label>Brand<select id="brand"><option value="">All brands</option><option>Energy Voice</option><option>E-FWD</option></select></label>
+ <label>Processing status<select id="status"><option value="created">Eligible videos</option><option value="all">All indexed videos</option><option value="short">15 seconds or less</option><option value="failed">Needs review</option></select></label>
+ </section>
+ <div class="resultsbar"><strong id="count" aria-live="polite"></strong><span id="notice" role="status"></span></div>
+ <section id="grid" class="grid" aria-label="Assets"></section>
+ <nav class="pagination" aria-label="Pagination"><button id="prev">Previous</button><span id="page">Page 1</span><button id="next">Next</button></nav>
+</main><footer>Original media stays in LucidLink. Access to originals remains subject to filespace permissions.</footer>
+</body></html>
