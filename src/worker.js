@@ -35,11 +35,40 @@ ON CONFLICT(asset_key) DO UPDATE SET path=excluded.path,filename=excluded.filena
 thumbnail_key=CASE WHEN excluded.status='created' AND assets.size_bytes=excluded.size_bytes AND assets.modified_ns=excluded.modified_ns THEN assets.thumbnail_key ELSE NULL END,
 thumbnail_sha256=CASE WHEN excluded.status='created' AND assets.size_bytes=excluded.size_bytes AND assets.modified_ns=excluded.modified_ns THEN assets.thumbnail_sha256 ELSE NULL END
 WHERE excluded.checked_at>=assets.checked_at`;
+const META_FIELDS=['asset_key','source_path','display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords','review_status','evidence'];
+const META_LIMITS={asset_key:180,source_path:4096,display_name:1024,keywords:1024,evidence:2048,recording_date:10,review_status:20};
+const metaStatuses=new Set(['automatic','needs_review','verified']);
+function cleanMetadata(row){
+ if(!row||typeof row!=='object'||Array.isArray(row))throw Error('Invalid metadata record');
+ const r={};
+ for(const k of META_FIELDS){
+  const v=row[k];
+  if(typeof v!=='string'||v.length>(META_LIMITS[k]||512)||/[\x00\r\n]/.test(v))throw Error('Invalid metadata field: '+k);
+  r[k]=v;
+ }
+ const [host,id,...extra]=r.asset_key.split('/');
+ if(extra.length||!SAFE_HOST.test(host)||!SAFE_ID.test(id))throw Error('Invalid asset identity');
+ if(!r.source_path.startsWith('/Energy/Energy Voice/')&&!r.source_path.startsWith('/Energy/EFWD/'))throw Error('Invalid source path');
+ if(!r.display_name.trim()||!metaStatuses.has(r.review_status))throw Error('Invalid display name or review status');
+ if(r.people_filmed&&r.review_status!=='verified')throw Error('Confirmed people require verified review status');
+ if(r.recording_date&&!/^\d{4}-\d{2}-\d{2}$/.test(r.recording_date))throw Error('Invalid recording date');
+ return r;
+}
+// Only update assets that still have the exact crawled path. A later manifest
+// move/rename makes old metadata invisible until re-enriched. Automatic rows
+// never replace verified metadata, even after a move; review a verified move.
+const META_UPDATE_FIELDS=META_FIELDS.slice(1);
+const META_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
+ SELECT ${META_FIELDS.map(()=>'?').join(',')} WHERE EXISTS(SELECT 1 FROM assets WHERE asset_key=? AND path=?)
+ ON CONFLICT(asset_key) DO UPDATE SET ${META_UPDATE_FIELDS.map(k=>k+'=excluded.'+k).join(',')}
+ WHERE (asset_metadata.review_status!='verified' OR excluded.review_status='verified')
+ AND (${META_UPDATE_FIELDS.map(k=>'asset_metadata.'+k+' IS NOT excluded.'+k).join(' OR ')})`;
+const META_SELECT=META_UPDATE_FIELDS.map(k=>'m.'+k).join(',');
 function decorate(row){return {...row,thumbnail_url:row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}}
 async function handler(req,env){
  const u=new URL(req.url), route=u.pathname;
  // All routes, including static files, pass through this gate.
- const write=route==='/api/import'||route==='/api/upload';
+ const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata';
  const auth=req.headers.get('Authorization')||'';
  if(write){
   if(!env.IMPORT_TOKEN||!await equal(auth,'Bearer '+env.IMPORT_TOKEN))return reply({error:'Unauthorized'},401);
@@ -54,6 +83,14 @@ async function handler(req,env){
   let rows;try{rows=JSON.parse(raw);if(!Array.isArray(rows)||rows.length<1||rows.length>25)throw Error('Expected 1–25 records');rows=rows.map(clean)}catch(e){return reply({error:e.message},400)}
   await env.DB.batch(rows.map(r=>env.DB.prepare(UPSERT).bind(...Object.values(r))));
   return reply({accepted:rows.length});
+ }
+ if(write&&req.method==='POST'&&route==='/api/import-metadata'){
+  if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
+  const raw=await req.text();if(raw.length>300000)return reply({error:'Batch too large'},413);
+  let rows;try{rows=JSON.parse(raw);if(!Array.isArray(rows)||!rows.length||rows.length>25)throw Error('Expected 1–25 records');rows=rows.map(cleanMetadata);if(new Set(rows.map(r=>r.asset_key)).size!==rows.length)throw Error('Duplicate asset key')}catch(e){return reply({error:e.message},400)}
+  const results=await env.DB.batch(rows.map(r=>env.DB.prepare(META_UPSERT).bind(...META_FIELDS.map(k=>r[k]),r.asset_key,r.source_path)));
+  const applied=results.reduce((n,r)=>n+(r.meta?.changes||0),0);
+  return reply({accepted:rows.length,applied,skipped:rows.length-applied});
  }
  if(write&&req.method==='PUT'&&route==='/api/upload'){
   const key=u.searchParams.get('asset'),hash=req.headers.get('X-Thumbnail-SHA256')||'', checked=u.searchParams.get('checked_at');
@@ -87,11 +124,21 @@ async function handler(req,env){
   if(brand&&!['Energy Voice','E-FWD'].includes(brand)||status!=='all'&&!statuses.has(status))return reply({error:'Invalid filter'},400);
   const page=Math.max(1,Math.min(1000,Number.parseInt(u.searchParams.get('page')||'1',10)||1)),limit=48;
   const conditions=[],args=[];
-  if(brand){conditions.push('brand=?');args.push(brand)}
-  if(status!=='all'){conditions.push('status=?');args.push(status)}
-  if(q){conditions.push("(instr(lower(path),lower(?))>0 OR instr(file_id,?)>0)");args.push(q,q)}
+  if(brand){conditions.push('a.brand=?');args.push(brand)}
+  if(status!=='all'){conditions.push('a.status=?');args.push(status)}
+  const hide=u.searchParams.get('hide_aux')==='1';
+  if(hide)conditions.push("COALESCE(m.production_stage,'') NOT IN ('Proxy','Obsolete')");
+  const content=(u.searchParams.get('content')||'').trim().slice(0,60);
+  if(content){conditions.push('m.content_type=?');args.push(content)}
+  // Token AND across fields, case-insensitive incl Unicode via JS lower
+  // (SQLite lower handles ASCII; explicitly normalize common Ø variants).
+  const normalize=expr=>"replace(replace(lower("+expr+"),'Ø','ø'),'É','é')";
+  const haystack=normalize("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||"));
+  const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,12);
+  for(const term of tokens){conditions.push("instr("+haystack+",?)>0");args.push(term)}
+  const from=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path';
   const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
-  const [list,count]=await Promise.all([env.DB.prepare('SELECT * FROM assets'+where+' ORDER BY filename COLLATE NOCASE,asset_key LIMIT ? OFFSET ?').bind(...args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total FROM assets'+where).bind(...args).first()]);
+  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+from+where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+from+where).bind(...args).first()]);
   return reply({items:list.results.map(decorate),total:count.total,page,limit});
  }
  if(route.startsWith('/api/thumbnail/')){

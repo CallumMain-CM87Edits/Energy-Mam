@@ -1,0 +1,496 @@
+{
+  "EFWD/Mega Moment/Deep Manufacturing": {
+    "companies": [
+      "DEEP Manufacturing"
+    ],
+    "keywords": [
+      "Additive manufacturing",
+      "Manufacturing",
+      "Engineering"
+    ],
+    "project": "DEEP Manufacturing"
+  },
+  "EFWD/Mega Moment/Montrose Port Authority": {
+    "companies": [
+      "Montrose Port Authority"
+    ],
+    "keywords": [
+      "Port infrastructure"
+    ],
+    "location": "Montrose"
+  },
+  "EFWD/Mega Moment/Orsted": {
+    "companies": [
+      "Ørsted"
+    ],
+    "keywords": [
+      "Offshore wind"
+    ],
+    "project": "Ørsted"
+  },
+  "EFWD/Mega Moment/Spirit Energy - Mega Moment": {
+    "companies": [
+      "Spirit Energy"
+    ],
+    "project": "Spirit Energy"
+  },
+  "EFWD/Mega Moment/Vattenfall": {
+    "companies": [
+      "Vattenfall"
+    ]
+  },
+  "EFWD/EFWD Events/Callum Main - BDO Event": {
+    "companies": [
+      "BDO"
+    ]
+  },
+  "EFWD/EFWD Events/Callum Main - Castletown Law Nuclear event": {
+    "companies": [
+      "Castletown Law"
+    ],
+    "keywords": [
+      "Nuclear"
+    ]
+  },
+  "EFWD/EFWD Events/EFWD - DNV x Aberdeen": {
+    "companies": [
+      "DNV"
+    ],
+    "location": "Aberdeen"
+  },
+  "EFWD/EFWD Events/EFWD x BDO - July 2": {
+    "companies": [
+      "BDO"
+    ]
+  },
+  "EFWD/EFWD Events/KPMG": {
+    "companies": [
+      "KPMG"
+    ]
+  },
+  "EFWD/EFWD Events/Well-Safe Dinner": {
+    "companies": [
+      "Well-Safe"
+    ]
+  },
+  "EFWD/EFWD Events/EFWD - Hull": {
+    "project": "E-FWD Hull",
+    "location": "Hull"
+  },
+  "EFWD/EFWD Events/EFWD - Liverpool": {
+    "project": "E-FWD Liverpool",
+    "location": "Liverpool"
+  },
+  "EFWD/EFWD Events/EFWD - Manchester": {
+    "project": "E-FWD Manchester",
+    "location": "Manchester"
+  },
+  "EFWD/EFWD Events/EFWD - Westminster": {
+    "project": "E-FWD Westminster",
+    "location": "Westminster"
+  },
+  "EFWD/EFWD Events/EFWD - Holyrood": {
+    "project": "E-FWD Holyrood",
+    "location": "Edinburgh"
+  },
+  "EFWD/E-FWD Westminister 202": {
+    "project": "E-FWD Westminster",
+    "location": "Westminster"
+  },
+  "EFWD/Conferences/Wes - Siemens (Brentford)": {
+    "companies": [
+      "Siemens"
+    ],
+    "project": "Siemens – Brentford",
+    "location": "Brentford"
+  },
+  "EFWD/Conferences/Onshore Wind - Edinburgh": {
+    "keywords": [
+      "Onshore wind"
+    ],
+    "location": "Edinburgh"
+  },
+  "EFWD/Conferences/Briding the Gap - London": {
+    "project": "Bridging the Gap – London",
+    "location": "London"
+  },
+  "EFWD/Editorial Interviews/Callum Main - Sepi with Vattenfall": {
+    "companies": [
+      "Vattenfall"
+    ],
+    "project": "Sepi with Vattenfall"
+  },
+  "EFWD/Editorial Interviews/Ed Reed with Chris Sawyer - Walk and Talk": {
+    "project_people": [
+      "Ed Reed",
+      "Chris Sawyer"
+    ],
+    "project": "Ed Reed with Chris Sawyer – Walk and Talk"
+  },
+  "EFWD/Editorial Interviews/Ed talks with Gavin Templeton Veri Energy": {
+    "companies": [
+      "Veri Energy"
+    ],
+    "project_people": [
+      "Gavin Templeton"
+    ]
+  },
+  "EFWD/Dan McAteer - Nexxos Group": {
+    "companies": [
+      "Nexxos Group"
+    ],
+    "project_people": [
+      "Dan McAteer"
+    ],
+    "content_type": "Interview"
+  },
+  "EFWD/FWD Thinking/Dan McAteer - Nexxos Group": {
+    "companies": [
+      "Nexxos Group"
+    ],
+    "project_people": [
+      "Dan McAteer"
+    ],
+    "content_type": "Interview"
+  },
+  "EFWD/Editorial Interviews/Steve--Ed": {},
+  "Energy Voice/Calisen": {
+    "companies": [
+      "Calisen"
+    ]
+  },
+  "Energy Voice/Daily Edit/Callum Main - Sumitomo": {
+    "companies": [
+      "Sumitomo"
+    ],
+    "project": "Sumitomo"
+  },
+  "Energy Voice/Daily Edit/Callum Main - John Swinney at Montrose": {
+    "project_people": [
+      "John Swinney"
+    ],
+    "project": "John Swinney at Montrose",
+    "location": "Montrose"
+  },
+  "Energy Voice/Daily Edit/Callum Main - Squid at Ardersier": {
+    "project": "Squid at Ardersier",
+    "location": "Ardersier"
+  },
+  "Energy Voice/Daily Edit/Callum Main - Erikka x Floating Wind - Kincardine": {
+    "keywords": [
+      "Floating offshore wind"
+    ],
+    "project": "Floating Wind – Kincardine"
+  },
+  "Energy Voice/Daily Edit/Stephen Gethins - Sept 21": {
+    "project_people": [
+      "Stephen Gethins"
+    ]
+  },
+  "Energy Voice/Callum Main - MMU Amer Gaffar": {
+    "companies": [
+      "Manchester Metropolitan University"
+    ],
+    "project_people": [
+      "Amer Gaffar"
+    ],
+    "project": "MMU – Amer Gaffar"
+  },
+  "Energy Voice/Callum Main - 3T": {
+    "companies": [
+      "3t"
+    ],
+    "project": "3t"
+  },
+  "Energy Voice/Reporter videos/Floyd x Calisen": {
+    "companies": [
+      "Calisen"
+    ]
+  },
+  "Energy Voice/Reporter videos/Floyd x Lancaster Uni": {
+    "companies": [
+      "Lancaster University"
+    ]
+  },
+  "Energy Voice/Reporter videos/Mclaren HQ": {
+    "companies": [
+      "McLaren"
+    ],
+    "project": "McLaren HQ"
+  },
+  "Energy Voice/Reporter videos/Jess Davies x Chris Stark": {
+    "project_people": [
+      "Jessica Davies",
+      "Chris Stark"
+    ]
+  },
+  "Energy Voice/Reporter videos/Jess x Naked Energy": {
+    "companies": [
+      "Naked Energy"
+    ]
+  },
+  "Energy Voice/Reporter videos/Jess x Rob Miller": {
+    "project_people": [
+      "Rob Miller"
+    ]
+  },
+  "Energy Voice/Reporter videos/Mat Perry x Dave Hawkey - IPPR Scotland": {
+    "companies": [
+      "IPPR Scotland"
+    ],
+    "project_people": [
+      "Dave Hawkey"
+    ]
+  },
+  "Energy Voice/Reporter videos/Matt Perry - Navantia": {
+    "companies": [
+      "Navantia"
+    ]
+  },
+  "Energy Voice/Reporter videos/Sepi Rob GB Energy": {
+    "companies": [
+      "GB Energy"
+    ]
+  },
+  "Energy Voice/In Focus/GB Energy offices In Focus": {
+    "companies": [
+      "GB Energy"
+    ]
+  },
+  "Energy Voice/In Focus/Jess x Greg Jackson on CFDS": {
+    "project_people": [
+      "Greg Jackson"
+    ],
+    "keywords": [
+      "Contracts for Difference"
+    ]
+  },
+  "Energy Voice/In Focus/Matthew Perry x SNIB - Feb 25": {
+    "companies": [
+      "Scottish National Investment Bank"
+    ]
+  },
+  "Energy Voice/In Focus/Michael Behr - West of Orkney": {
+    "keywords": [
+      "Offshore wind"
+    ]
+  },
+  "Energy Voice/In Focus/Michael Behr CCS Resilience": {
+    "keywords": [
+      "CCS",
+      "Carbon capture"
+    ]
+  },
+  "Energy Voice/EVOL  Riverside/Jess interview Bill Esterson MP": {
+    "project_people": [
+      "Bill Esterson"
+    ]
+  },
+  "Energy Voice/EVOL  Riverside/Mark Selby interview - Michael Liebreich": {
+    "project_people": [
+      "Michael Liebreich"
+    ]
+  },
+  "Energy Voice/EVOL  Riverside/Mark Selby interview Julien Perez - OGCI": {
+    "companies": [
+      "OGCI"
+    ],
+    "project_people": [
+      "Julien Perez"
+    ]
+  },
+  "Energy Voice/EVOL  Riverside/Mat Perry x Albert Arnold Navantia": {
+    "companies": [
+      "Navantia"
+    ],
+    "project_people": [
+      "Albert Arnold"
+    ]
+  },
+  "Energy Voice/EVOL  Riverside/Ann Johnson in Dubai": {
+    "project_people": [
+      "Ann Johnson"
+    ],
+    "location": "Dubai"
+  },
+  "Energy Voice/EVOL/EVOL x DNV": {
+    "companies": [
+      "DNV"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL x Hitachi": {
+    "companies": [
+      "Hitachi"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL x EIC - June 25": {
+    "companies": [
+      "EIC"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL x RX - Offshore Europe": {
+    "companies": [
+      "RX"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL x Taqa": {
+    "companies": [
+      "TAQA"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL Bureau Veritas Jan 21 2026": {
+    "companies": [
+      "Bureau Veritas"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL Bureau veritas": {
+    "companies": [
+      "Bureau Veritas"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL Live Hydrasun": {
+    "companies": [
+      "Hydrasun"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL Nescol": {
+    "companies": [
+      "NESCol"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL - Stuart NSTA": {
+    "companies": [
+      "NSTA"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL x Drager and Katharine": {
+    "companies": [
+      "Dräger"
+    ]
+  },
+  "Energy Voice/EVOL/Elementz clip plus Subsea Expo 26": {
+    "companies": [
+      "Elementz"
+    ]
+  },
+  "Energy Voice/EVOL/EAGE showfloor podcast": {
+    "companies": [
+      "EAGE"
+    ]
+  },
+  "Energy Voice/EVOL/EVOL - Simon Roddy": {
+    "project_people": [
+      "Simon Roddy"
+    ]
+  },
+  "Energy Voice/EVOL live/EVOL Live in Aberdeen DNV": {
+    "companies": [
+      "DNV"
+    ],
+    "location": "Aberdeen"
+  },
+  "Energy Voice/Conferences/Onshore Wind - Edinburgh": {
+    "keywords": [
+      "Onshore wind"
+    ],
+    "location": "Edinburgh"
+  },
+  "Energy Voice/Floating Offshore Wind 2026/Encomara": {
+    "companies": [
+      "Encomara"
+    ],
+    "keywords": [
+      "Floating offshore wind"
+    ]
+  },
+  "Energy Voice/Floating Offshore Wind 2026/Ewan Walker - Qair": {
+    "companies": [
+      "Qair"
+    ],
+    "project_people": [
+      "Ewan Walker"
+    ],
+    "keywords": [
+      "Floating offshore wind"
+    ]
+  },
+  "Energy Voice/Floating Offshore Wind 2026/Inverness and Cromarty Firth Green Free Port": {
+    "companies": [
+      "Inverness and Cromarty Firth Green Freeport"
+    ],
+    "keywords": [
+      "Floating offshore wind"
+    ]
+  },
+  "Energy Voice/Floating Offshore Wind 2026/Pentland": {
+    "keywords": [
+      "Floating offshore wind"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/ASCO": {
+    "companies": [
+      "ASCO"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/Adnoc and Vitol panel": {
+    "companies": [
+      "ADNOC",
+      "Vitol"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/BP": {
+    "companies": [
+      "bp"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/DNV": {
+    "companies": [
+      "DNV"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/EIC": {
+    "companies": [
+      "EIC"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/EV Night with Proserv": {
+    "companies": [
+      "Proserv"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/Interocean": {
+    "companies": [
+      "Interocean"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/Proserv": {
+    "companies": [
+      "Proserv"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/Stats Group": {
+    "companies": [
+      "STATS Group"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/Sureclean": {
+    "companies": [
+      "Sureclean"
+    ]
+  },
+  "Energy Voice/ADIPEC 2026/Well-safe": {
+    "companies": [
+      "Well-Safe"
+    ]
+  },
+  "Energy Voice/ONS2026/GranitePR Event": {
+    "companies": [
+      "Granite PR"
+    ]
+  },
+  "Energy Voice/ONS2026/NBCC": {
+    "companies": [
+      "NBCC"
+    ]
+  }
+}

@@ -14,7 +14,7 @@ def stamp(value):
     return datetime.datetime.fromisoformat(value.replace("Z","+00:00")).astimezone(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00","Z")
 
 def send(base, token, path, method, data, headers=None):
-    req=Request(base+path,data=data,method=method,headers={"Authorization":"Bearer "+token,**(headers or {})})
+    req=Request(base+path,data=data,method=method,headers={"Authorization":"Bearer "+token,"User-Agent":"Energy-MAM-Importer/1.1",**(headers or {})})
     for i in range(4):
         try:
             with OPENER.open(req,timeout=45) as r: return json.load(r)

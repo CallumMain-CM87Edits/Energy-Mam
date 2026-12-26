@@ -4,3 +4,19 @@
 .actions{flex-wrap:wrap}
 .actions .folder-link{background:#111a21;color:#f5f8fa;border:1px solid var(--line)}
 .actions a,.actions button{white-space:nowrap;flex:1 1 auto}
+
+.original-name{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.asset-tags{display:flex;flex-wrap:wrap;gap:5px}
+.asset-tags:empty{display:none}
+.asset-tag{font-size:11px;line-height:1.4;padding:4px 7px;border:1px solid var(--line);border-radius:5px;overflow-wrap:anywhere;max-width:100%}
+.company-tag{background:#173c43;border-color:#286771;color:#a5f1ee;font-weight:650}
+.person-tag{background:#293d34;border-color:#456d55;color:#b7ebc4;font-weight:650}
+.candidate-tag{border-style:dashed;color:#ecd39a}
+.project-tag,.content-tag{color:var(--muted)}
+.asset-details{font-size:12px;color:var(--muted)}
+.asset-details summary{cursor:pointer;padding:7px 0;color:var(--accent)}
+.asset-details dl{margin:4px 0;display:grid;gap:4px}
+.asset-details dt{font-weight:600;color:#eef3f5}
+.asset-details dd{margin:0 0 6px;overflow-wrap:anywhere}
+.toolbar .check-filter{flex-direction:row;align-items:center;min-width:180px;flex:1}
+.check-filter input{min-height:0;accent-color:var(--accent);width:16px;height:16px}
