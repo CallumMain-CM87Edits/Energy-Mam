@@ -1,121 +1,52 @@
-# Energy MAM V1.1 — descriptive metadata and search
+# Energy MAM V1.2 — collection browsing and metadata management
 
-Update for the already running Energy MAM V1 Cloudflare Worker. No source video writes, thumbnail uploads, new cloud service, or changes to existing assets/R2 keys. The existing LucidLink Classic Open file / Open folder / Copy link buttons remain.
+For the running V1.1 Energy MAM with 5,745 metadata rows already imported.
 
-## 1. Before deploying
+## Install
 
-- Use the existing **private** GitHub repository, Worker `energy-mam-v1`, D1 database `energy-mam-v1` and R2 bucket.
-- Keep the repository's live `wrangler.toml` unchanged. This download deliberately contains only `wrangler.toml.example` with a placeholder UUID, not a replacement live config.
-- Keep the existing runtime secrets `BROWSER_PASSWORD` and `IMPORT_TOKEN`. No new secrets needed.
-- Keep the review CSV, raw crawl, manifests and thumbnails local, outside GitHub. The project rules contain internal project metadata: keep the repository private and obtain the appropriate data-owner approval before uploading additional metadata. Do not use shared Basic auth for a broader team rollout. Catalogue/preview access is not governed by LucidLink ACLs.
-- Record current deployment version (for rollback) and current asset/thumbnail counts. In D1 Console:
+1. Download and unzip the V1.2 update. Confirm the current Worker still works and record its deployment version for rollback.
+2. In the existing **private** GitHub repository, replace these runtime files together:
+   - `src/worker.js`
+   - `public/index.html`
+   - `public/app.js`
+   - `public/style.css`
+3. Optionally overlay the rest of this archive, including package.json, tests and documentation. Keep your existing live **wrangler.toml** and runtime secrets. The archive supplies only an example config; don't replace your actual config with it.
+4. Commit to main and wait for the existing Cloudflare Git deployment to succeed.
+5. Hard-refresh the MAM (Cmd+Shift+R on Mac).
 
-```sql
-SELECT COUNT(*) AS assets, SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS thumbnails FROM assets;
-```
+No new database, migration, thumbnail upload, CSV import or credentials required. V1.1 migration must already have been applied; your completed import meets that prerequisite. Do not delete existing D1 or R2 resources. No actual media is moved, renamed or changed.
 
-## 2. Apply the database migration FIRST
+## Browse
 
-In Cloudflare Dashboard, open D1 SQL database > `energy-mam-v1` > Console. Open `migrations/002_metadata.sql` locally, paste its content and execute it. It is one additive CREATE TABLE IF NOT EXISTS statement; safe to repeat. It does not modify the existing assets table, data or R2 objects.
+- Click any company, project/event, confirmed person, unverified candidate or content type on an asset card. It opens a dedicated collection using exact metadata labels, not a substring search.
+- Company pages group matching assets by the physical filming project roots in LucidLink. Known event folders (ADIPEC, ONS) split into their actual shoot subfolders for company views. If two shoots are in separate paths, they have separate cards. If multiple shoots share a single path without metadata distinction, this version cannot infer which belongs to which. Folder grouping follows current file paths, not virtual folder records.
+- Project/event pages with a single physical root open at that root, showing immediate child folders and any files directly in the current folder.
+- Click a folder to drill down as far as the existing directory structure goes. Folder cards include exact matching file counts and an existing representative preview if available.
+- Use breadcrumbs, browser back, or Assets to return. View all files flattens the currently selected scope; Browse folders restores the hierarchy.
+- The directory tabs Companies, Projects & events, and People list dynamic collections. The People page separates reviewed people, named video candidates and unverified project associations. Candidate associations aren't evidence of an appearance.
+- Collections open with **All indexed videos**, including clips 15 seconds or less and failed records. Existing eligibility, brand and content filters, proxy/obsolete toggle and search remain available. Collection counts follow filters. Folders with no indexed videos or no matches to the active association are not displayed.
+- Count and browse queries use the existing metadata sidecar and live asset paths; assets moved since enrichment no longer show stale metadata until it is reviewed/refreshed. No data duplicated in R2.
 
-Check:
+## Edit and bulk tag
 
-```sql
-SELECT COUNT(*) AS metadata_rows FROM asset_metadata;
-```
+1. Use **Edit metadata** on one asset, or select checkboxes / Select visible files and click Edit selected metadata. Selection can span pages within the current collection or search; changing filters or navigation clears it.
+2. Tick the fields to change (typing in a field ticks it automatically). For bulk changes, unchecked fields stay untouched, checked empty fields clear their value unless append is selected.
+3. Multiple companies, people and keywords are separated with semicolons. Append is enabled by default for bulk edits; turn it off deliberately to replace tags. Do not enter a confirmed person until each selected clip has been checked. Check the appearance confirmation only when true.
+4. Enter the **existing IMPORT_TOKEN**, not browser password. The token is used only for the save request, never stored in browser storage or embedded in the code. Do not share this token with read-only users; it also authorises the catalogue importer. For wider team access replace the shared pilot authentication with organisation-managed identities, editor permissions and appropriate catalogue ACLs.
+5. Save metadata. Changed rows become manually reviewed (verified status); this protects them from subsequent automatic CSV updates. A record that changes between opening and saving is rejected; reload and review. Bulk operations are sent in batches of 20, so errors can leave earlier batches saved. The UI reports how many saved; reload before retrying.
 
-Expected 0 on first run. Optional CLI equivalent from a checkout with existing config and authorised Wrangler login:
+A company or project can be added by typing its label into an asset's edit fields. Its directory page becomes available automatically after saving. There is no independent organisation/person profile store yet; directories are derived from live labels, and project folders from physical paths. A company's name is an association and doesn't mean it is visibly present in every file.
 
-```sh
-npx wrangler d1 execute energy-mam-v1 --remote --file=migrations/002_metadata.sql
-```
+## Check with your actual data
 
-For a new test database only, run original schema.sql first, then the migration. Do not create a new production database or run a destructive reset.
+- **3T** company: the Dec 25 crawl lists 16 video files in Callum Main - 3T. Expect one shoot folder currently; clicking it should list the 16 files with All indexed videos selected.
+- **ADIPEC 2026** project: 136 files in the original crawl, 18 immediate subfolders and one directly in the event root. Adipec Extra contains 26 files (13 direct, 13 in its nested folder).
+- **Companies**: 49 labels in the first metadata review. Counts can change as you review the catalogue.
+- Test opening an original file/folder, then edit a known asset using the import token. Search for the revised company/keyword and confirm the original media link and thumbnail remain intact.
+- Check authenticated endpoints and site on desktop and mobile. If necessary roll back to the previous Cloudflare deployment; no schema rollback required.
 
-## 3. Update GitHub and deploy
+## Testing and limitations
 
-Unzip this archive. Overlay its contents at the existing repository root. **Keep the live wrangler.toml** (the .example is reference-only). Do not delete original repository files. Commit the changes together to main after the migration succeeds. If using GitHub browser upload, ensure directories and file paths are preserved and hidden .gitignore is retained. Do not upload the separate review CSV or local scan data.
+Run `npm test` with Node 24 and `python3 -m unittest discover -s tests -p 'test_*.py'`. Local SQLite/R2 mock tests cover exact whole-label association matching, directory counts, company project grouping, nested folder counts/direct files, authentication, protected edits, append, concurrency guards, existing thumbnail links and prior V1.1 behavior. A full-data API check used the 5,745-row private metadata review snapshot: ADIPEC and 3T totals and company directory matched; no live account accessed. Browser JavaScript syntax checked; the local Chromium executable was unavailable, so full browser interaction still needs a live smoke test.
 
-Cloudflare Git integration should trigger a deployment. Wait for success. Open the site and confirm existing media, previews, and buttons still work before uploading metadata. Search for an original filename. If /api/assets returns 500, verify the migration was applied to the bound D1 database; roll back the Worker deployment if needed. The additive table may remain after rollback.
-
-## 4. Review the separate CSV (already generated)
-
-The supplied `energy-mam-metadata-review.csv` includes every MP4/MOV entry in the supplied crawl, including short and failed records. Keep `asset_key` and `source_path` unchanged. Treat all fields as text if opening in a spreadsheet tool; retain UTF-8 CSV format and ISO dates YYYY-MM-DD. Multiple values are separated with semicolons. If editing:
-- `display_name`: title visible in the gallery. Original filename remains visible.
-- `companies`: organisation associations, not proof the organisation is visible. Correct as needed.
-- `candidate_people`: unverified candidate inferred from named video track/title.
-- `project_people`: unverified project-level names, not evidence of appearance in a particular clip.
-- `people_filmed`: fill only after checking that person appears in this exact clip. Set `review_status` to `verified` when deliberately reviewing a row. Otherwise keep automatic or needs_review.
-- `review_status`: verified rows are protected against later automatic updates, including after a rename. A later **verified** import may update them, so never mark an unreviewed export verified in bulk. To correct a protected row, review and submit that exact row as verified again.
-- `source_path`: the original crawl path, used to prevent stale associations after file moves. On moved assets, refresh from an updated crawl and review before resubmitting protected rows.
-- `evidence`: explains the origin of proposals. `keywords` are searchable but not shown as primary tags.
-- `recording_date`: only filename-derived DJI dates in the first pass; not verified capture dates. Keep as text.
-- `production_stage`: tags proven by an explicit proxy/obsolete folder or possible export filename; no files deleted.
-
-Open CSV locally using the company's approved spreadsheet application. Do not enable formulas/macros. The generator prefixes formula-like cells with an apostrophe; the import script removes that protective prefix only for those patterns. Never alter IDs to match an unrelated clip.
-
-## 5. Import metadata (no thumbnails or media)
-
-On the Mac, open Terminal. Use the supplied ZIP's extracted directory. Example if both downloads are in Downloads:
-
-```sh
-cd ~/Downloads/energy-mam-v1.1
-uv run --no-project --python 3.12 scripts/import_metadata.py ~/Downloads/energy-mam-metadata-review.csv --dry-run
-```
-
-This is offline and should report 5,745 records if the full CSV is unchanged. You can import a small first batch:
-
-```sh
-uv run --no-project --python 3.12 scripts/import_metadata.py ~/Downloads/energy-mam-metadata-review.csv --url https://energy-mam-v1.callun-main.workers.dev --limit 25
-```
-
-Type YES and enter the existing IMPORT_TOKEN when prompted. Input is hidden. Use the import token, not browser password. Then do the full run:
-
-```sh
-uv run --no-project --python 3.12 scripts/import_metadata.py ~/Downloads/energy-mam-metadata-review.csv --url https://energy-mam-v1.callun-main.workers.dev
-```
-
-If you prefer Python directly, replace the uv prefix with python3. Requests use a specific User-Agent; no third-party Python packages or admin access required. 25 rows per request; idempotent retries; no redirects or credential logging. Applied = inserted/changed. Skipped = already identical, unmatched ID/path or protected verified metadata. The script will stop on request errors, and rerunning the same CSV is safe. If a partial import already ran, the final applied count on a rerun is only newly changed rows.
-
-Check D1 after import:
-
-```sql
-SELECT COUNT(*) AS enriched FROM asset_metadata m JOIN assets a ON a.asset_key=m.asset_key AND a.path=m.source_path;
-SELECT COUNT(*) AS assets, SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS thumbnails FROM assets;
-SELECT review_status,COUNT(*) FROM asset_metadata GROUP BY review_status;
-```
-
-5,745 enriched is expected **if** all original crawl IDs/paths still exist in your live catalogue. Original asset and thumbnail counts should not change due to this metadata import. A demo asset not in the crawl will not be enriched. Check skipped rows if expected count differs:
-```sql
-SELECT a.asset_key,a.path FROM assets a LEFT JOIN asset_metadata m ON a.asset_key=m.asset_key AND a.path=m.source_path WHERE m.asset_key IS NULL LIMIT 50;
-```
-
-## 6. Search and display
-
-- Descriptive display titles; original filename and ID remain.
-- Primary tag order: company, verified people, then clearly labelled unverified person context if available, project, content type. Broader subject labels are in the expandable metadata panel and search.
-- Search multiple terms in any order across path, original filename, ID and enrichment fields, e.g. `BDO interview`, `DNV Aberdeen`, `Montrose Port Authority` or `DEEP Manufacturing Day 1`. Candidate names are searchable, but explicitly distinguished from verified people.
-- Content-type filter; optional hide known proxies/obsolete clips. Status defaults to eligible videos (as in V1), select All indexed videos to see short or failed.
-- Results fall back to original filename if there is no enrichment or the original source path has changed.
-- All original buttons and access checks remain. LucidLink folder reveal still requires a compatible local client.
-
-## 7. Regenerate on future crawls
-
-```sh
-uv run --no-project --python 3.12 scripts/enrich_metadata.py /path/to/file-structure-report.csv --output ~/Downloads/metadata-review-next.csv
-```
-
-Update config/project_rules.json as project names and confirmed mappings become known. Rules match the longest exact folder prefix, with company aliases represented by canonical labels and keywords available for search. No AI, no video file access, and no guesses about actual appearances. Review the new CSV before importing. Automatic rows cannot overwrite previously verified rows.
-
-V1.1 deliberately uses one asset_metadata sidecar with semicolon-separated company and people fields rather than numerous relational joins/write operations. This is a transitional data representation for the pilot; fully normalized companies/people/project directories and batch editing UI are V1.2. No audit ingestion or scheduled job is added in this release. No extra service is required. Search scans catalogue metadata, so monitor D1 usage (especially as the catalogue grows). Camera-derived technical data and actual recording timestamps require a future local FFprobe pass. No claim of confirmed visual appearances is made from folder names alone.
-
-## 8. Tests and rollback
-
-Node 24 recommended for local SQLite test:
-```sh
-npm test
-python3 -m unittest discover -s tests -p 'test_*.py'
-```
-Tests cover authentication, imports, thumbnails, searching, metadata idempotency, protected verification, changed paths and generator/importer validation. Tests use local SQLite and a mock R2; they are not live Cloudflare or actual LucidLink client tests. No account access or deployment performed. If needed roll back to previously working Worker deployment via Cloudflare, keeping existing database and R2 data. The additive sidecar does not affect V1.
-
-Original first-time setup: docs/V1-SETUP-REFERENCE.md (historical V1 instructions, **not** the upgrade procedure).
+No migration or independent company/person profile tables in this release. Dynamic grouping scans matching catalogue rows; monitor D1 usage as more brands are added. No automatic thumbnail scheduling or audit ingestion yet. Do not treat shared Basic auth as production authorisation for wider audiences; previews/metadata do not inherit LucidLink ACLs. Keep project rules and data private, with data-owner approval. V1.1 instructions are retained in docs/V1.1-UPDATE-REFERENCE.md; do not rerun those installation/import steps for V1.2.

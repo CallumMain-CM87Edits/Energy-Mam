@@ -1,9 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Energy Media Library</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-<header><div class="brandmark"><span class="mark">E</span><div><strong>Energy Media Library</strong><small>LucidLink Classic · Internal pilot · V1.1</small></div></div><span class="private">Private catalogue</span></header>
+<header><div class="brandmark"><span class="mark">E</span><div><strong>Energy Media Library</strong><small>LucidLink Classic · Internal pilot · V1.2</small></div></div><span class="private">Private catalogue</span></header>
 <main>
- <section class="intro"><div><h1>Find your footage.</h1><p>Search Energy Voice and E-FWD video assets, then open the original in LucidLink.</p></div><div id="summary" aria-live="polite">Loading catalogue…</div></section>
+ <nav class="library-nav" aria-label="Catalogue views">
+  <a id="nav-assets" href="#">Assets</a><a id="nav-company" href="#directory=company">Companies</a><a id="nav-project" href="#directory=project">Projects &amp; events</a><a id="nav-person" href="#directory=person">People</a>
+ </nav>
+ <nav id="breadcrumbs" class="breadcrumbs" aria-label="Collection navigation" hidden></nav>
+ <section class="intro"><div><h1 id="heading">Find your footage.</h1><p id="intro-text">Search Energy Voice and E-FWD video assets, then open the original in LucidLink.</p></div><div id="summary" aria-live="polite">Loading catalogue…</div></section>
  <section class="toolbar" aria-label="Search and filter">
  <label class="search"><span>Search</span><input id="q" type="search" placeholder="Company, person, project, filename…" autocomplete="off"></label>
  <label>Brand<select id="brand"><option value="">All brands</option><option>Energy Voice</option><option>E-FWD</option></select></label>
@@ -12,7 +16,27 @@
  <label class="check-filter"><input type="checkbox" id="hide_aux"><span>Hide known proxies and obsolete items</span></label>
  </section>
  <div class="resultsbar"><strong id="count" aria-live="polite"></strong><span id="notice" role="status"></span></div>
+ <nav id="people-tabs" class="people-tabs" aria-label="People directory" hidden>
+  <a href="#directory=person">Reviewed people</a><a href="#directory=candidate">Named video candidates</a><a href="#directory=project_person">Project people (unverified)</a>
+ </nav>
+ <div id="bulkbar" class="bulkbar" hidden><label><input type="checkbox" id="select-visible"> Select visible files</label><span id="selection-count">0 selected</span><button type="button" id="bulk-edit" disabled>Edit selected metadata</button><button type="button" id="clear-selection">Clear</button></div>
+ <section id="folder-section" class="folder-section" aria-label="Project folders" hidden>
+ <div class="section-heading"><h2 id="folder-heading">Project folders</h2><a id="view-toggle" class="collection-action" href="#">View all files</a></div>
+ <div id="folders" class="folder-grid"></div>
+ </section>
+ <h2 id="files-heading" class="section-heading" hidden>Files in this folder</h2>
  <section id="grid" class="grid" aria-label="Assets"></section>
- <nav class="pagination" aria-label="Pagination"><button id="prev">Previous</button><span id="page">Page 1</span><button id="next">Next</button></nav>
-</main><footer>Original media stays in LucidLink. Access to originals remains subject to filespace permissions.</footer>
+ <nav id="pagination" class="pagination" aria-label="Pagination"><button id="prev">Previous</button><span id="page">Page 1</span><button id="next">Next</button></nav>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+ <div class="editor-head"><h2 id="editor-title">Edit metadata</h2><button type="button" id="close-editor">Close</button></div>
+ <p id="editor-description"></p>
+ <div id="editor-fields" class="editor-fields"></div>
+ <label class="editor-check"><input type="checkbox" id="append-tags"> Append multi-value tags rather than replacing them</label>
+ <label class="editor-check"><input type="checkbox" id="confirm-people"> I have confirmed that any people entered as filmed appear in every selected clip.</label>
+ <label class="editor-token">Import token (for authorised edits)<input id="editor-token" type="password" autocomplete="off" placeholder="Existing IMPORT_TOKEN"></label>
+ <p class="editor-note">Manual changes protect these records from later automatic imports. The token is not saved.</p>
+ <div class="editor-actions"><button type="button" id="save-editor">Save metadata</button><span id="editor-status" role="status"></span></div>
+</dialog>
+<footer>Original media stays in LucidLink. Access to originals remains subject to filespace permissions.</footer>
 </body></html>

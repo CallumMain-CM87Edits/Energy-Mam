@@ -65,10 +65,145 @@ const META_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
  AND (${META_UPDATE_FIELDS.map(k=>'asset_metadata.'+k+' IS NOT excluded.'+k).join(' OR ')})`;
 const META_SELECT=META_UPDATE_FIELDS.map(k=>'m.'+k).join(',');
 function decorate(row){return {...row,thumbnail_url:row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}}
+const ASSET_FROM=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path';
+const COLLECTION_FIELDS={
+ company:'companies',project:'project',person:'people_filmed',candidate:'candidate_people',
+ project_person:'project_people',content:'content_type'
+};
+const MULTI_COLLECTIONS=new Set(['company','person','candidate','project_person']);
+const GENERIC_GROUPS=new Set(['daily edit','conferences','reporter videos','evol','evol live',
+ 'evol  riverside','in focus','efwd events','mega moment','editorial interviews','fwd thinking',
+ 'breaking news','studio records','stock images of ev team']);
+function normalized(expr){return "replace(replace(lower("+expr+"),'Ø','ø'),'É','é')"}
+function folderValid(path){
+ return path.length<=4096&&!/[\x00\r\n]/.test(path)&&!path.includes('//')&&!path.endsWith('/')&&!path.split('/').some(x=>x==='.'||x==='..')&&
+ (path==='/Energy/Energy Voice'||path==='/Energy/EFWD'||path.startsWith('/Energy/Energy Voice/')||path.startsWith('/Energy/EFWD/'));
+}
+function assetQuery(u){
+ const p=u.searchParams,q=(p.get('q')||'').trim().slice(0,200),brand=p.get('brand')||'';
+ const kind=p.get('collection')||'',name=(p.get('name')||'').trim(),folder=p.get('folder')||'',direct=p.get('direct')==='1';
+ const status=p.get('status')||(kind?'all':'created');
+ if(brand&&!['Energy Voice','E-FWD'].includes(brand)||status!=='all'&&!statuses.has(status))throw Error('Invalid filter');
+ if((kind&&!Object.hasOwn(COLLECTION_FIELDS,kind))||Boolean(kind)!==Boolean(name)||name.length>512||(folder&&(!kind||!folderValid(folder)))||(direct&&!folder))throw Error('Invalid collection');
+ const conditions=[],args=[];
+ if(brand){conditions.push('a.brand=?');args.push(brand)}
+ if(status!=='all'){conditions.push('a.status=?');args.push(status)}
+ if(p.get('hide_aux')==='1')conditions.push("COALESCE(m.production_stage,'') NOT IN ('Proxy','Obsolete')");
+ const content=(p.get('content')||'').trim().slice(0,60);
+ if(content){conditions.push('m.content_type=?');args.push(content)}
+ if(kind){
+  const field='m.'+COLLECTION_FIELDS[kind];
+  // A semicolon-delimited label is matched as a complete token, not a substring.
+  // json_array safely escapes quote/backslash characters before splitting.
+  if(MULTI_COLLECTIONS.has(kind)){
+   conditions.push("EXISTS(SELECT 1 FROM json_each(replace(json_array(COALESCE("+field+",'')),';','\",\"')) t WHERE "+normalized("trim(t.value)")+"=?)");
+  }else conditions.push(normalized("trim("+field+")")+"=?");
+  args.push(name.toLowerCase());
+ }
+ if(folder){
+  conditions.push("substr(a.path,1,length(?)+1)=?||'/'");args.push(folder,folder);
+  if(direct){conditions.push("instr(substr(a.path,length(?)+2),'/')=0");args.push(folder)}
+ }
+ const haystack=normalized("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||"));
+ const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,12);
+ for(const term of tokens){conditions.push("instr("+haystack+",?)>0");args.push(term)}
+ return {kind,name,folder,direct,where:conditions.length?' WHERE '+conditions.join(' AND '):'',args};
+}
+// Physical project roots use the same convention as V1.1 enrichment.
+// For companies, the known event folders are divided into individual shoots.
+function projectRoot(path,splitEvent=false){
+ const parts=path.split('/').slice(0,-1),first=parts[3]||'';
+ const event=/^(?:ADIPEC|ONS)\s*\d{4}$/i.test(first);
+ const grouping=GENERIC_GROUPS.has(first.toLowerCase())||(splitEvent&&event);
+ return parts.slice(0,Math.min(parts.length,grouping?5:4)).join('/');
+}
+function thumbnail(row){return row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}
+function groupedCollection(rows,query){
+ let effective=query.folder;
+ if(!effective&&query.kind==='project'){
+  const roots=new Set(rows.map(row=>projectRoot(row.path)));
+  const shortest=[...roots].sort((a,b)=>a.length-b.length)[0];
+  if(shortest&&[...roots].every(x=>x===shortest||x.startsWith(shortest+'/')))effective=shortest;
+ }
+ const map=new Map();let direct_count=0;
+ const roots=!effective?new Set(rows.map(row=>projectRoot(row.path,true))):null;
+ for(const row of rows){
+  let key;
+  if(effective){
+   const rest=row.path.slice(effective.length+1),slash=rest.indexOf('/');
+   if(slash<0){direct_count++;continue}
+   key=effective+'/'+rest.slice(0,slash);
+  }else {
+   key=projectRoot(row.path,true);
+   // If a collection has files at both an ancestor and its child, merge under
+   // the ancestor so cards remain disjoint and their counts equal drill-down.
+   const parts=key.split('/');
+   for(let i=3;i<parts.length;i++){const ancestor=parts.slice(0,i).join('/');if(roots.has(ancestor)){key=ancestor;break}}
+  }
+  let g=map.get(key);
+  if(!g){g={path:key,label:key.split('/').at(-1),brand:row.brand,count:0,previews:0,thumbnail_url:null};map.set(key,g)}
+  g.count++;
+  if(row.thumbnail_key){g.previews++;if(!g.thumbnail_url)g.thumbnail_url=thumbnail(row)}
+ }
+ const groups=[...map.values()].sort((a,b)=>a.label.localeCompare(b.label,'en',{numeric:true,sensitivity:'base'})||a.path.localeCompare(b.path));
+ return {kind:query.kind,name:query.name,folder:query.folder,effective_folder:effective,direct_count,total:rows.length,groups};
+}
+const DIRECTORY_KINDS=new Set(['company','project','person','candidate','project_person']);
+const EDIT_FIELDS=new Set(['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords']);
+const APPEND_FIELDS=new Set(['companies','people_filmed','candidate_people','project_people','keywords']);
+const EDIT_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
+ SELECT ${META_FIELDS.map(()=>'?').join(',')} WHERE EXISTS(SELECT 1 FROM assets a LEFT JOIN asset_metadata old ON old.asset_key=a.asset_key
+ WHERE a.asset_key=? AND a.path=? AND ((old.asset_key IS NULL AND ? IS NULL) OR (old.source_path=a.path AND old.evidence IS ?)))
+ ON CONFLICT(asset_key) DO UPDATE SET ${META_UPDATE_FIELDS.map(k=>k+'=excluded.'+k).join(',')}`;
+function appendTags(old,value){
+ const seen=new Set(),out=[];
+ for(const item of (old+';'+value).split(';').map(v=>v.trim()).filter(Boolean)){
+  const key=item.toLowerCase();if(!seen.has(key)){seen.add(key);out.push(item)}
+ }
+ return out.join('; ');
+}
+async function editMetadata(req,env){
+ if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
+ const raw=await req.text();if(raw.length>300000)return reply({error:'Batch too large'},413);
+ let edits;
+ try{
+  edits=JSON.parse(raw);
+  if(!Array.isArray(edits)||!edits.length||edits.length>20)throw Error('Expected 1–20 edits');
+  if(new Set(edits.map(e=>e.asset_key)).size!==edits.length)throw Error('Duplicate asset key');
+  for(const e of edits){
+   if(!e||typeof e.asset_key!=='string'||!(/[a-z0-9.-]+\/\d+:\d+$/i.test(e.asset_key))||e.asset_key.length>180||typeof e.source_path!=='string'||!folderValid(e.source_path.slice(0,e.source_path.lastIndexOf('/'))))throw Error('Invalid asset identity or path');
+   if(e.expected_evidence!==null&&(typeof e.expected_evidence!=='string'||e.expected_evidence.length>2048))throw Error('Missing review version; reload');
+   if(!e.changes||typeof e.changes!=='object'||Array.isArray(e.changes)||!Object.keys(e.changes).length)throw Error('Choose fields to edit');
+   for(const [k,v] of Object.entries(e.changes)){
+    if(!EDIT_FIELDS.has(k)||typeof v!=='string'||v.length>(META_LIMITS[k]||512)||/[\x00\r\n]/.test(v))throw Error('Invalid edit field: '+k);
+   }
+   if(e.changes.people_filmed&&e.confirm_people!==true)throw Error('Confirm that the named person appears in each selected clip');
+   if(e.append_fields!==undefined&&(!Array.isArray(e.append_fields)||e.append_fields.some(k=>!APPEND_FIELDS.has(k))))throw Error('Invalid append fields');
+  }
+ }catch(e){return reply({error:e.message},400)}
+ const existing=await Promise.all(edits.map(e=>env.DB.prepare('SELECT a.asset_key,a.path,a.filename,'+META_SELECT+' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key WHERE a.asset_key=?').bind(e.asset_key).first()));
+ const records=[];
+ try{
+  for(let i=0;i<edits.length;i++){
+   const e=edits[i],old=existing[i];
+   if(!old||old.path!==e.source_path||(old.source_path&&old.source_path!==old.path)||(old.evidence??null)!==e.expected_evidence)return reply({error:'Asset moved or metadata changed; reload before editing',asset_key:e.asset_key},409);
+   const r=Object.fromEntries(META_FIELDS.map(k=>[k,old[k]??'']));
+   r.asset_key=e.asset_key;r.source_path=old.path;r.display_name=r.display_name||old.filename;
+   for(const [k,v] of Object.entries(e.changes))r[k]=(e.append_fields||[]).includes(k)?appendTags(r[k],v):v.trim();
+   r.review_status='verified';
+   // Evidence also provides an optimistic concurrency marker.
+   r.evidence=(old.evidence||'').slice(0,1840)+'; Manual review '+new Date().toISOString()+' '+crypto.randomUUID();
+   records.push(cleanMetadata(r));
+  }
+ }catch(e){return reply({error:e.message},400)}
+ const results=await env.DB.batch(records.map((r,i)=>env.DB.prepare(EDIT_UPSERT).bind(...META_FIELDS.map(k=>r[k]),r.asset_key,r.source_path,edits[i].expected_evidence,edits[i].expected_evidence)));
+ const applied=results.reduce((n,r)=>n+(r.meta?.changes||0),0);
+ return reply({accepted:records.length,applied,skipped:records.length-applied});
+}
 async function handler(req,env){
  const u=new URL(req.url), route=u.pathname;
  // All routes, including static files, pass through this gate.
- const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata';
+ const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata'||route==='/api/edit-metadata';
  const auth=req.headers.get('Authorization')||'';
  if(write){
   if(!env.IMPORT_TOKEN||!await equal(auth,'Bearer '+env.IMPORT_TOKEN))return reply({error:'Unauthorized'},401);
@@ -77,6 +212,7 @@ async function handler(req,env){
   let decoded='';try{if(auth.startsWith('Basic '))decoded=atob(auth.slice(6))}catch{}
   if(!await equal(decoded,'mam:'+env.BROWSER_PASSWORD))return reply({error:'Authentication required'},401,{'WWW-Authenticate':'Basic realm="Private Media Library", charset="UTF-8"'});
  }
+ if(write&&req.method==='POST'&&route==='/api/edit-metadata')return editMetadata(req,env);
  if(write&&req.method==='POST'&&route==='/api/import'){
   if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
   const raw=await req.text();if(raw.length>300000)return reply({error:'Batch too large'},413);
@@ -119,26 +255,33 @@ async function handler(req,env){
   const {results}=await env.DB.prepare('SELECT status,COUNT(*) AS count,SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS previews FROM assets GROUP BY status').all();
   return reply({results});
  }
- if(route==='/api/assets'){
-  const q=(u.searchParams.get('q')||'').trim().slice(0,200),brand=u.searchParams.get('brand')||'',status=u.searchParams.get('status')||'created';
-  if(brand&&!['Energy Voice','E-FWD'].includes(brand)||status!=='all'&&!statuses.has(status))return reply({error:'Invalid filter'},400);
+ if(route==='/api/directory'){
+  const kind=u.searchParams.get('kind')||'',q=(u.searchParams.get('q')||'').trim().toLowerCase().slice(0,200);
+  if(!DIRECTORY_KINDS.has(kind))return reply({error:'Invalid directory'},400);
+  const v=new URL(u);v.searchParams.delete('q');if(!v.searchParams.has('status'))v.searchParams.set('status','all');
+  let query;try{query=assetQuery(v);if(query.kind)throw Error('Invalid directory filter')}catch(e){return reply({error:e.message},400)}
+  const field='m.'+COLLECTION_FIELDS[kind],multi=MULTI_COLLECTIONS.has(kind);
+  const label=multi?'trim(t.value)':'trim('+field+')';
+  const join=multi?" JOIN json_each(replace(json_array(COALESCE("+field+",'')),';','\",\"')) t":"";
+  const where=query.where+(query.where?' AND ':' WHERE ')+label+"!=''"+(q?' AND instr('+normalized(label)+',?)>0':'');
+  const args=[...query.args,...(q?[q]:[])];
+  const grouped='SELECT MIN('+label+') AS label,COUNT(DISTINCT a.asset_key) AS count,MIN(CASE WHEN a.thumbnail_key IS NOT NULL THEN a.asset_key END) AS preview_key'+ASSET_FROM+join+where+' GROUP BY '+normalized(label);
   const page=Math.max(1,Math.min(1000,Number.parseInt(u.searchParams.get('page')||'1',10)||1)),limit=48;
-  const conditions=[],args=[];
-  if(brand){conditions.push('a.brand=?');args.push(brand)}
-  if(status!=='all'){conditions.push('a.status=?');args.push(status)}
-  const hide=u.searchParams.get('hide_aux')==='1';
-  if(hide)conditions.push("COALESCE(m.production_stage,'') NOT IN ('Proxy','Obsolete')");
-  const content=(u.searchParams.get('content')||'').trim().slice(0,60);
-  if(content){conditions.push('m.content_type=?');args.push(content)}
-  // Token AND across fields, case-insensitive incl Unicode via JS lower
-  // (SQLite lower handles ASCII; explicitly normalize common Ø variants).
-  const normalize=expr=>"replace(replace(lower("+expr+"),'Ø','ø'),'É','é')";
-  const haystack=normalize("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||"));
-  const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,12);
-  for(const term of tokens){conditions.push("instr("+haystack+",?)>0");args.push(term)}
-  const from=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path';
-  const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
-  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+from+where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+from+where).bind(...args).first()]);
+  const [list,count]=await Promise.all([
+   env.DB.prepare(grouped+' ORDER BY label COLLATE NOCASE LIMIT ? OFFSET ?').bind(...args,limit,(page-1)*limit).all(),
+   env.DB.prepare('SELECT COUNT(*) AS total FROM ('+grouped+')').bind(...args).first()
+  ]);
+  return reply({kind,items:list.results.map(r=>({label:r.label,count:r.count,thumbnail_url:r.preview_key?'/api/thumbnail/'+encodeURIComponent(r.preview_key):null})),total:count.total,page,limit});
+ }
+ if(route==='/api/collections'){
+  let query;try{query=assetQuery(u);if(!query.kind||query.direct)throw Error('Expected collection')}catch(e){return reply({error:e.message},400)}
+  const {results}=await env.DB.prepare('SELECT a.path,a.asset_key,a.brand,a.thumbnail_key'+ASSET_FROM+query.where+' ORDER BY a.path,a.asset_key').bind(...query.args).all();
+  return reply(groupedCollection(results,query));
+ }
+ if(route==='/api/assets'){
+  let query;try{query=assetQuery(u)}catch(e){return reply({error:e.message},400)}
+  const page=Math.max(1,Math.min(1000,Number.parseInt(u.searchParams.get('page')||'1',10)||1)),limit=48;
+  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+ASSET_FROM+query.where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
   return reply({items:list.results.map(decorate),total:count.total,page,limit});
  }
  if(route.startsWith('/api/thumbnail/')){
