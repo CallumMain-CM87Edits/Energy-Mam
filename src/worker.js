@@ -311,9 +311,15 @@ async function handler(req,env){
  }
  if(write)return reply({error:'Method not allowed'},405);
  if(req.method!=='GET'&&req.method!=='HEAD')return reply({error:'Method not allowed'},405);
+ if(route==='/api/home'){
+  // Use eligible assets with an observed or confirmed upload date only.
+  const label="trim(m.project)",date=ADDED_DATE;
+  const {results}=await env.DB.prepare("SELECT MIN("+label+") AS label,MAX("+date+") AS last_added,COUNT(*) AS count,MIN(CASE WHEN a.thumbnail_key IS NOT NULL THEN a.asset_key END) AS preview_key"+ASSET_FROM+" WHERE a.status='created' AND "+label+"!='' AND "+date+" IS NOT NULL GROUP BY "+normalized(label)+" ORDER BY last_added DESC,label COLLATE NOCASE LIMIT 6").all();
+  return reply({projects:results.map(r=>({label:r.label,last_added:r.last_added,count:r.count,thumbnail_url:r.preview_key?'/api/thumbnail/'+encodeURIComponent(r.preview_key):null}))});
+ }
  if(route==='/api/added-years'){
   const {results}=await env.DB.prepare("SELECT substr("+ADDED_DATE+",1,4) AS year,COUNT(*) AS count"+ASSET_FROM+" GROUP BY year ORDER BY year DESC").all();
-  return reply({years:results.filter(r=>r.year).map(r=>r.year),unknown:results.filter(r=>!r.year).reduce((n,r)=>n+r.count,0)});
+  return reply({years:results.filter(r=>r.year).map(r=>r.year),counts:results.filter(r=>r.year).map(r=>({year:r.year,count:r.count})),unknown:results.filter(r=>!r.year).reduce((n,r)=>n+r.count,0)});
  }
  if(route==='/api/stats'){
   const {results}=await env.DB.prepare('SELECT status,COUNT(*) AS count,SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS previews FROM assets GROUP BY status').all();
@@ -345,7 +351,10 @@ async function handler(req,env){
  if(route==='/api/assets'){
   let query;try{query=assetQuery(u)}catch(e){return reply({error:e.message},400)}
   const page=Math.max(1,Math.min(1000,Number.parseInt(u.searchParams.get('page')||'1',10)||1)),limit=48;
-  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+',p.filmed_by,p.date_filmed,p.uploaded_by,p.date_added,ad.date_added AS audit_date_added,'+ADDED_DATE+' AS effective_date_added,p.updated_at AS provenance_revision'+ASSET_FROM+query.where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
+  const sorts={name:'COALESCE(m.display_name,a.filename) COLLATE NOCASE',added_desc:'('+ADDED_DATE+' IS NULL),'+ADDED_DATE+' DESC',added_asc:'('+ADDED_DATE+' IS NULL),'+ADDED_DATE+' ASC',duration_desc:'(a.duration_seconds IS NULL),a.duration_seconds DESC',size_desc:'(a.size_bytes IS NULL),a.size_bytes DESC'};
+  const sort=u.searchParams.get('sort')||'name';
+  if(!Object.hasOwn(sorts,sort))return reply({error:'Invalid sort'},400);
+  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,' +META_SELECT+',p.filmed_by,p.date_filmed,p.uploaded_by,p.date_added,ad.date_added AS audit_date_added,'+ADDED_DATE+' AS effective_date_added,p.updated_at AS provenance_revision'+ASSET_FROM+query.where+' ORDER BY '+sorts[sort]+',a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
   return reply({items:list.results.map(decorate),total:count.total,page,limit});
  }
  if(route.startsWith('/api/thumbnail/')){

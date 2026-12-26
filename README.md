@@ -1,28 +1,40 @@
-# Energy MAM V1.4 — year/month added to LucidLink
+# Energy Media Library V1.5
 
-V1.4 adds year and month selectors across Assets, Projects & events, Companies, People and nested folder views. Projects appear if at least one indexed clip matches; drilling down keeps the selected dates and only shows matching files. Choose All years or Unknown date to browse without a known date. Years are discovered from confirmed manual dates and observed audit FileCreate events; choose a year to enable month. No mtime/filename date or first MAM scan date is substituted. A manually confirmed date takes precedence over audit-derived date. An upload date is not necessarily the filming date.
+V1.5 is a presentation and discovery update to the existing Energy MAM, not a new database or catalogue. It follows the shared Energy Hub design standard in docs/ENERGY-HUB-DESIGN-STANDARD.md. The original files stay in LucidLink.
 
-## Deployment
-1. In Cloudflare D1 > energy-mam-v1 > Console, execute migrations/004_audit_dates.sql (additive, repeatable; V1.3 migration must already be present).
-2. Overlay the archive on existing private GitHub repository root: replace src/worker.js, public/index.html, public/app.js, package.json and README.md; add migrations/004_audit_dates.sql, scripts/import_audit_dates.py and new tests/docs; the ZIP includes the full preceding source. Retain the live wrangler.toml and secrets. Do not upload audit logs to GitHub.
-3. Deploy normally and hard refresh. Existing thumbnails, manually confirmed metadata and storage dashboard remain unchanged. No thumbnail or manifest reupload required. Test Unknown date, All years and one manually confirmed date; then confirm filters stay applied on project drill-down.
+## Deploy over V1.4 / V1.4.1
 
-## Backfill upload dates from approved LucidLink Classic logs
-Use authorised, completed audit logs (not .log.active). These samples confirm JSON Lines schemaVersion 1.0, UTC integer microseconds, action FileCreate, fileId string, entryPath and Move targetPath. These two examples contain no MOV/MP4 creation events in the scope, so they cannot backfill dates alone. Obtain historical logs covering actual video uploads, not only recent editing sessions. Keep raw files local and access-controlled, and only run with DCT approval.
+1. Keep a copy of your current GitHub commit as a rollback point.
+2. Extract this ZIP. Copy the contents into the existing repository root (do not create a nested V1.5 directory). Replace matching source files. Keep your existing live wrangler.toml, D1 and R2 bindings, and Cloudflare secrets. The included wrangler.toml.example is only a reference.
+3. Commit and push through the existing GitHub-to-Cloudflare deployment. No new SQL migrations are required if V1.4 is working and migration 004 is already applied. Do not rerun an import simply for V1.5.
+4. Visit https://energy-mam-v1.callun-main.workers.dev, sign in normally, and hard refresh (Mac: Cmd+Shift+R).
+5. Run the acceptance checks below. Roll back to your previous working deployment if necessary. No schema changes are introduced by V1.5.
 
-On the Mac, from the extracted update root, use a directory containing the completed logs, or specific .log paths. The default is a dry run and uploads nothing:
+## What's changed
 
-```sh
-uv run --no-project --python 3.12 python scripts/import_audit_dates.py "/path/to/approved/audit/logs"
-```
+- Search-first home with brand/year/month filters, real recently added projects and a year-in-review directory. Recent projects are ordered by the latest known added-to-Lucid date on eligible clips in each project, never guessed from filenames or modification times. Projects without dates remain findable in the catalogue.
+- Shared Energy branding and navigation to the Booking System and Editorial Hub. The links match the supplied project source; their live deployment was not checked.
+- Gallery and compact list views; name, date, duration and size sorting. Layout and colour-theme preference are saved locally in the browser.
+- Company/person/event tags and project folders, with the selected date filters carried through drill-downs. Original filename, stable ID and path remain available in File details.
+- Existing metadata editing, tag removal, bulk selection, open file/folder, copy links, storage and archive workflow remain in place.
+- Local Classic audit date importer recognises 1.0, 1.1 and 1.2. No raw audit files are uploaded by the browser or contained in the release.
+- The package includes the existing project-brand SVG and locally hosted Barlow Condensed bold with its licence. Figtree is specified as the preferred UI font but is not bundled because no local font was available: system sans-serif is used where Figtree is not installed.
 
-After checking the output, import against the existing Worker:
-```sh
-uv run --no-project --python 3.12 python scripts/import_audit_dates.py "/path/to/approved/audit/logs" --url https://energy-mam-v1.callun-main.workers.dev --upload
-```
+## Acceptance checks after deployment
 
-Type YES and enter existing IMPORT_TOKEN when prompted. Only file identity, scoped creation path and FileCreate timestamp are sent; no original media, raw logs, employee names, host names or FileRead history. The Worker matches stable identity against existing catalogue assets and stores earliest observed creation in a separate additive table; earlier historical events can refine it; reruns are safe. The date represents the UK calendar day of the observed file creation, not proof of filming date, first ever recording, or completed upload. Copies with new identities are new creations. Out-of-scope and unmatched records are not attached; rerun after assets are indexed. Only Energy Voice and E-FWD currently indexed; WNE media indexing remains V2. Files with missing creation history stay unknown. This importer does not claim full audit coverage, reconstruct moves from logs or update archive/access history. It explicitly does not infer dates from FileRead, FileWritten or Move. Manual provenance remains separate.
+- Confirm default Home opens and shows real recent projects and known years; search a known company, e.g. 3T.
+- Choose a year and month; open ADIPEC 2026 and a project folder; check that the date filter remains applied.
+- Switch between Gallery and List; sort by date added and size; check older or unknown-date results.
+- Open file and Open folder on a known asset in an authorised LucidLink session; copy its link.
+- On a safe test asset, confirm editing, tag removal and bulk selection are still available. Only save intended changes.
+- Check storage totals and the 4.5 TB allocation; compare with V1.4 values.
+- Switch light/dark, refresh, and check a narrow browser window.
+- Check both sibling hub links. Authentication remains independent and unchanged.
 
-## V2 plan
-Weekdays 09:30 UK local time, weekly Monday reconciliation, missed-run catch-up; see docs/V2-AUTOMATION-PLAN.md. V1.4 does not schedule anything or automate thumbnails. Existing full-source V1.3 features are documented in docs/V1.3-UPDATE-REFERENCE.md.
-Tests use local mocks; Cloudflare deployment and browser testing remain user validation. No live account or raw audit logs included in this ZIP.
+## Verification and limitations
+
+Local Worker/database tests exercise the new read-only homepage, year counts, date/sort behaviour and existing metadata/import/collection/storage functions. Python audit and storage tests include schema 1.1. JavaScript syntax and static HTML references checked. An optional browser smoke test is included at tests/browser-smoke.mjs (requires Playwright and its Chromium browser; optional CHROMIUM_PATH points to a custom browser). Browser execution was blocked in the build environment by an unavailable Chromium executable. Full visual and click-through testing remains the deployment acceptance step. No live Worker or real catalogue was accessed or changed during build.
+
+## Roadmap
+
+V2: automated weekday 09:30 UK-time sync, incremental audits/thumbnails, weekly reconciliation and missed-run recovery. See docs/V2-AUTOMATION-PLAN.md. V3: AI enrichment, separate from this release. Old setup, audit import, and schema instructions are retained in docs/. Stock footage remains parked.

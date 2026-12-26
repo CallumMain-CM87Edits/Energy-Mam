@@ -215,3 +215,22 @@ test('V1.4 audit dates, UK day boundaries, date filters on directories and colle
  const a=(await get('/api/assets?added_year=2026&added_month=05')).items[0];
  assert.equal(a.date_added,manual.date_added);assert.equal(a.audit_date_added,'2025-12-25');
 });
+
+test('V1.5 private homepage, date-only recency and validated list sorting',async()=>{
+ const get=async p=>{const r=await call(p);assert.equal(r.status,200);return r.json()};
+ assert.equal((await call('/api/home','GET',null)).status,401);
+ const home=await get('/api/home');
+ assert.ok(home.projects.length<=6);
+ assert.equal(home.projects[0].label,'ADIPEC 2026');
+ assert.equal(home.projects[0].last_added,'2026-05-01');
+ assert.ok(!home.projects.some(p=>p.label==='3t' || p.label==='3T second shoot'));
+ const dates=await get('/api/added-years');assert.ok(dates.counts.some(r=>r.year==='2026'&&r.count>=2));
+ for(const sort of ['added_desc','added_asc']){
+  const a=await get('/api/assets?status=all&sort='+sort);
+  const known=a.items.map(r=>r.effective_date_added).filter(Boolean);
+  assert.deepEqual(known,[...known].sort((x,y)=>sort==='added_desc'?y.localeCompare(x):x.localeCompare(y)));
+  assert.ok(a.items.slice(known.length).every(r=>!r.effective_date_added));
+ }
+ assert.equal((await call('/api/assets?sort=constructor')).status,400);
+ assert.equal((await call('/api/assets?sort=unknown')).status,400);
+});

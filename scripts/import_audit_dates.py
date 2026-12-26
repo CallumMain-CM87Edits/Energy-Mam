@@ -9,6 +9,7 @@ from import_manifest import send
 ROOTS=("/Energy/Energy Voice/","/Energy/EFWD/")
 ID=re.compile(r"\d{1,20}:\d{1,20}")
 HOST=re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,127}")
+SUPPORTED_SCHEMAS={"1.0","1.1","1.2"}
 
 def collect(paths, filespace):
     files=set()
@@ -20,30 +21,42 @@ def collect(paths, filespace):
         elif p.is_file() and p.name.endswith(".log"): files.add(p)
         else: raise ValueError("Use completed .log files or their parent directory")
     if not files: raise ValueError("No completed .log files found")
-    rows={};counts=collections.Counter(); schemas=set()
+    rows={};counts=collections.Counter(); filespace_uuids=set()
     for p in sorted(files):
         with p.open(encoding="utf-8-sig") as f:
             for n,line in enumerate(f,1):
                 if not line.strip():continue
                 try:
                     d=json.loads(line)
-                    if d["schemaVersion"]!="1.0":raise ValueError("Unsupported schema")
+                    if not isinstance(d,dict):raise ValueError("Expected a JSON object")
+                    version=d["schemaVersion"]
+                    if not isinstance(version,str) or version not in SUPPORTED_SCHEMAS:
+                        safe_version=version if isinstance(version,str) and re.fullmatch(r"\d{1,3}\.\d{1,3}",version) else "(invalid type/format)"
+                        raise ValueError(f"Unsupported schemaVersion {safe_version}; supported: 1.0, 1.1, 1.2")
                     event=d["event"];op=d["operation"]
+                    if not isinstance(event,dict) or not isinstance(op,dict):raise ValueError("Expected event and operation objects")
                     action=op["action"];ts=d["timestamp"];path=op["entryPath"];fid=op["fileId"]
                     if not isinstance(action,str) or type(ts)!=int or not isinstance(path,str) or not isinstance(fid,str):raise ValueError("Invalid field types")
                     if not 946684800000000<=ts<=int(datetime.now(timezone.utc).timestamp()*1e6)+86400000000:raise ValueError("Unexpected timestamp unit/range")
                     if event["filespace"]!=filespace:counts["other_filespace"]+=1;continue
-                    schemas.add(str(event["filespaceUuid"]))
-                except (ValueError,KeyError,TypeError) as e:
-                    raise ValueError(f"Invalid audit record at {p.name}:{n} ({type(e).__name__}); no upload performed") from None
-                counts["events"]+=1;counts[action]+=1
+                    uuid=event["filespaceUuid"]
+                    if not isinstance(uuid,str) or not uuid.strip():raise ValueError("Invalid filespace UUID")
+                    filespace_uuids.add(uuid)
+                except json.JSONDecodeError as e:
+                    raise ValueError(f"Invalid audit record at {p.name}:{n} (malformed JSON at column {e.colno}); no upload performed") from None
+                except KeyError as e:
+                    raise ValueError(f"Invalid audit record at {p.name}:{n} (missing required field {e.args[0]}); no upload performed") from None
+                except (ValueError,TypeError) as e:
+                    reason=str(e) if isinstance(e,ValueError) else "Invalid structure"
+                    raise ValueError(f"Invalid audit record at {p.name}:{n} ({reason}); no upload performed") from None
+                counts["events"]+=1;counts[action]+=1;counts["schema:"+version]+=1
                 if action!="FileCreate" or not path.startswith(ROOTS) or not path.lower().endswith((".mp4",".mov")):continue
                 if not ID.fullmatch(fid) or len(path)>4096 or any(x in path for x in ("//","\x00","\r","\n")) or any(x in (".","..") for x in path.split("/")):raise ValueError("Invalid scoped media identity/path")
                 counts["video_creates"]+=1
                 key=filespace+"/"+fid
                 if key not in rows or ts<rows[key]["created_us"]:
                     rows[key]={"asset_key":key,"source_path":path,"created_us":ts}
-    if len(schemas)>1:raise ValueError("Multiple filespace UUIDs for the selected name; stop and verify identity")
+    if len(filespace_uuids)>1:raise ValueError("Multiple filespace UUIDs for the selected name; stop and verify identity")
     return sorted(rows.values(),key=lambda r:r["asset_key"]),counts,len(files)
 
 def main():
@@ -56,6 +69,7 @@ def main():
     if not HOST.fullmatch(a.filespace):p.error("Invalid filespace name")
     rows,counts,files=collect(a.logs,a.filespace)
     print(f"{files:,} completed logs; {counts['events']:,} events in selected filespace; {counts['video_creates']:,} scoped video creation events; {len(rows):,} unique dates.")
+    print("Schema versions: "+", ".join(f"{v}: {counts['schema:'+v]:,} events" for v in sorted(SUPPORTED_SCHEMAS) if counts["schema:"+v]))
     print("No raw logs, user names, hostnames, read events or file contents are uploaded.")
     if not a.upload or not rows:return
     u=urlsplit(a.url or "")
