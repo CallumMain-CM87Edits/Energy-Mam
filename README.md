@@ -1,52 +1,41 @@
-# Energy MAM V1.2 — collection browsing and metadata management
+# Energy MAM V1.3 — storage, archive review and production information
 
-For the running V1.1 Energy MAM with 5,745 metadata rows already imported.
+This release builds the foundation for V2 automation without scheduling a job or collecting personal audit activity. It includes V1.2.1 tag removal and the existing catalogue/thumbnails. WNE is included in the storage and manual archive-review scope, but its video records have not yet been imported into the MAM.
 
-## Install
+## 1. Apply migration before deployment
+Use the existing private repository, Worker and D1 database. Record the current deployment version, then use D1 > energy-mam-v1 > Console to run the SQL in migrations/003_storage_provenance.sql. All three CREATE TABLE IF NOT EXISTS statements are additive and repeatable; they do not rewrite the previous assets or asset_metadata table. If the console requires it, execute the three statements separately. Check:
+```sql
+SELECT name FROM sqlite_master WHERE type='table' AND name IN ('asset_provenance','storage_snapshot','archive_review');
+```
+Expected three rows.
 
-1. Download and unzip the V1.2 update. Confirm the current Worker still works and record its deployment version for rollback.
-2. In the existing **private** GitHub repository, replace these runtime files together:
-   - `src/worker.js`
-   - `public/index.html`
-   - `public/app.js`
-   - `public/style.css`
-3. Optionally overlay the rest of this archive, including package.json, tests and documentation. Keep your existing live **wrangler.toml** and runtime secrets. The archive supplies only an example config; don't replace your actual config with it.
-4. Commit to main and wait for the existing Cloudflare Git deployment to succeed.
-5. Hard-refresh the MAM (Cmd+Shift+R on Mac).
+## 2. Deploy
+Overlay the archive at the existing repository root, retaining your actual wrangler.toml, secrets and private configuration. In GitHub replace src/worker.js, **add src/storage.js**, replace public/index.html, public/app.js, public/style.css, and include the new scripts/docs/tests/migration if maintaining the whole repo. Do not overwrite live wrangler.toml with wrangler.toml.example. Commit to main and allow Cloudflare to deploy. Hard refresh. The storage tab will show a measured total only after a real scan. No old thumbnail or metadata reupload is needed. The old V1.2.1 deployment can be restored without undoing the added tables.
 
-No new database, migration, thumbnail upload, CSV import or credentials required. V1.1 migration must already have been applied; your completed import meets that prerequisite. Do not delete existing D1 or R2 resources. No actual media is moved, renamed or changed.
+## 3. Scan the full mounted Energy directory
+Run on the Mac logged into LucidLink Classic with authorised read access to **all** of /Energy, not only the individual brand folders. Find the Energy folder in Finder and drag it into Terminal after the command, or set ENERGY_ROOT to its actual absolute path. Do not use a guessed mount path or a local copied folder. The scan uses directory iteration and file stat sizes without reading contents; symlinks are skipped to avoid crossing boundaries, errors are reported. An accounts' restricted view may be incomplete without observable errors. Confirm full authorised Energy access.
 
-## Browse
+```sh
+cd ~/Downloads/energy-mam-v1.3
+ENERGY_ROOT="/replace/with/actual/mounted/Energy"
+uv run --no-project --python 3.12 python scripts/scan_storage.py "$ENERGY_ROOT" --output ~/Downloads/energy-storage-snapshot.json
+```
+Check summary. Then scan and upload:
+```sh
+uv run --no-project --python 3.12 python scripts/scan_storage.py "$ENERGY_ROOT" --output ~/Downloads/energy-storage-snapshot.json --url https://energy-mam-v1.callun-main.workers.dev --upload
+```
+Type YES and enter existing import token. The second command rescans to ensure a fresh snapshot. Keep JSON local and outside GitHub. It contains aggregate group sizes, counts, logical file sizes and latest filesystem mtime only, no raw audit logs or file contents. Snapshot totals are measured logical file bytes (not necessarily identical to the LucidLink billed/quota/storage figure; no authoritative quota reading). Complete Energy scope includes Production, WNE, Energy Voice, E-FWD and other Energy subfolders. Known symlinks, special files or read errors mark the snapshot incomplete; older than 48 h is stale. Any account-level restricted access invisible to the scanner must be resolved by confirming full scope separately.
 
-- Click any company, project/event, confirmed person, unverified candidate or content type on an asset card. It opens a dedicated collection using exact metadata labels, not a substring search.
-- Company pages group matching assets by the physical filming project roots in LucidLink. Known event folders (ADIPEC, ONS) split into their actual shoot subfolders for company views. If two shoots are in separate paths, they have separate cards. If multiple shoots share a single path without metadata distinction, this version cannot infer which belongs to which. Folder grouping follows current file paths, not virtual folder records.
-- Project/event pages with a single physical root open at that root, showing immediate child folders and any files directly in the current folder.
-- Click a folder to drill down as far as the existing directory structure goes. Folder cards include exact matching file counts and an existing representative preview if available.
-- Use breadcrumbs, browser back, or Assets to return. View all files flattens the currently selected scope; Browse folders restores the hierarchy.
-- The directory tabs Companies, Projects & events, and People list dynamic collections. The People page separates reviewed people, named video candidates and unverified project associations. Candidate associations aren't evidence of an appearance.
-- Collections open with **All indexed videos**, including clips 15 seconds or less and failed records. Existing eligibility, brand and content filters, proxy/obsolete toggle and search remain available. Collection counts follow filters. Folders with no indexed videos or no matches to the active association are not displayed.
-- Count and browse queries use the existing metadata sidecar and live asset paths; assets moved since enrichment no longer show stale metadata until it is reviewed/refreshed. No data duplicated in R2.
+## 4. Storage & archive
+Energy allocation 4.50 decimal TB; 3.60 TB target. Dashboard shows full logical usage, indexed size separately, top-level group breakdown and project review. Other department 4.50 TB and third segment 1 TB are business allocations, not enforced quotas or measured use. WNE project groups are reviewable; non-brand folders count toward storage but are classified storage-only. Groups are disjoint buckets of files (no double-counting a parent and child). File size from CSV was not available for all file types, so no total asserted until this scan.
 
-## Edit and bulk tag
+For each reviewable project, Edit to set lifecycle and dates. Project review is manual, as there is no audit ingestion yet. Only mark Completed if editorial/client work is finished, and review supporting files and retention restrictions. Enter last confirmed upload and meaningful read dates **only if evidenced**, coverage start and source note; use the confirmed-no-access checkbox only when actual coverage verifies no reads. No project is promoted on unknown history. Complete/fresh scan, completed status, completion/mtime/last upload/last meaningful read or verified no read, plus sufficient coverage must meet 90 days for review candidate and 180 days for priority. Candidate is not permission to move/delete. Approvals/archive/cold lifecycle values are recorded decisions, not automated transfers. A project still used by an edit or under a hold must remain active. Only authorised admins should review the list.
 
-1. Use **Edit metadata** on one asset, or select checkboxes / Select visible files and click Edit selected metadata. Selection can span pages within the current collection or search; changing filters or navigation clears it.
-2. Tick the fields to change (typing in a field ticks it automatically). For bulk changes, unchecked fields stay untouched, checked empty fields clear their value unless append is selected.
-3. Multiple companies, people and keywords are separated with semicolons. Append is enabled by default for bulk edits; turn it off deliberately to replace tags. Do not enter a confirmed person until each selected clip has been checked. Check the appearance confirmation only when true.
-4. Enter the **existing IMPORT_TOKEN**, not browser password. The token is used only for the save request, never stored in browser storage or embedded in the code. Do not share this token with read-only users; it also authorises the catalogue importer. For wider team access replace the shared pilot authentication with organisation-managed identities, editor permissions and appropriate catalogue ACLs.
-5. Save metadata. Changed rows become manually reviewed (verified status); this protects them from subsequent automatic CSV updates. A record that changes between opening and saving is rejected; reload and review. Bulk operations are sent in batches of 20, so errors can leave earlier batches saved. The UI reports how many saved; reload before retrying.
+## 5. Production info
+Each existing asset has Production info. Enter confirmed Filmed by, Date filmed, Uploaded by and Date added to LucidLink; import token required. Do not copy inferred videographer or file mtime into confirmed fields without checking. These fields are manually entered (not audit-derived yet) and independent of general metadata. Original file, thumbnail and prior tags stay unchanged. Names and dates are searchable. No detailed employee activity histories are exposed. A stale provenance record after move/rename is hidden; stable-ID reconciliation belongs in V2. Store only necessary work attribution with DCT approval and appropriate access.
 
-A company or project can be added by typing its label into an asset's edit fields. Its directory page becomes available automatically after saving. There is no independent organisation/person profile store yet; directories are derived from live labels, and project folders from physical paths. A company's name is an association and doesn't mean it is visibly present in every file.
+## 6. Automation is next
+See docs/V2-AUTOMATION-PLAN.md for setup, prerequisites and phases. **No launch agent, scheduled job, audit collection or archive transfer has been installed by this package.** Stock management is parked. WNE's 962 MOV/MP4 candidates from prior file crawl are not indexed yet; V2 will need catalogue schema/scope update and a baseline WNE scan.
 
-## Check with your actual data
-
-- **3T** company: the Dec 25 crawl lists 16 video files in Callum Main - 3T. Expect one shoot folder currently; clicking it should list the 16 files with All indexed videos selected.
-- **ADIPEC 2026** project: 136 files in the original crawl, 18 immediate subfolders and one directly in the event root. Adipec Extra contains 26 files (13 direct, 13 in its nested folder).
-- **Companies**: 49 labels in the first metadata review. Counts can change as you review the catalogue.
-- Test opening an original file/folder, then edit a known asset using the import token. Search for the revised company/keyword and confirm the original media link and thumbnail remain intact.
-- Check authenticated endpoints and site on desktop and mobile. If necessary roll back to the previous Cloudflare deployment; no schema rollback required.
-
-## Testing and limitations
-
-Run `npm test` with Node 24 and `python3 -m unittest discover -s tests -p 'test_*.py'`. Local SQLite/R2 mock tests cover exact whole-label association matching, directory counts, company project grouping, nested folder counts/direct files, authentication, protected edits, append, concurrency guards, existing thumbnail links and prior V1.1 behavior. A full-data API check used the 5,745-row private metadata review snapshot: ADIPEC and 3T totals and company directory matched; no live account accessed. Browser JavaScript syntax checked; the local Chromium executable was unavailable, so full browser interaction still needs a live smoke test.
-
-No migration or independent company/person profile tables in this release. Dynamic grouping scans matching catalogue rows; monitor D1 usage as more brands are added. No automatic thumbnail scheduling or audit ingestion yet. Do not treat shared Basic auth as production authorisation for wider audiences; previews/metadata do not inherit LucidLink ACLs. Keep project rules and data private, with data-owner approval. V1.1 instructions are retained in docs/V1.1-UPDATE-REFERENCE.md; do not rerun those installation/import steps for V1.2.
+## Tests and limitations
+Run npm test with Node 24 plus python3 -m unittest discover -s tests -p 'test_*.py'. Tests use local SQLite/R2 mocks and temporary files, including exact tag removal, collection grouping, provenance, WNE, storage reconciliation, unknown/insufficient history and incomplete scans. Browser syntax checked; live browser interaction, D1 deployment and actual filesystem scan still require user validation. No live account touched. Shared Basic auth is a pilot only; obtain DCT approval and implement per-user authorisation before wider use. No automatic deletion.

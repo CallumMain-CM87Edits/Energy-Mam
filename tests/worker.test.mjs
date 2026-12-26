@@ -5,10 +5,11 @@ import {readFileSync} from 'node:fs';
 import worker from '../src/worker.js';
 const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));
 db.exec(readFileSync(new URL('../migrations/002_metadata.sql',import.meta.url),'utf8'));
+db.exec(readFileSync(new URL('../migrations/003_storage_provenance.sql',import.meta.url),'utf8'));
 db.exec(readFileSync(new URL('../migrations/002_metadata.sql',import.meta.url),'utf8'));
 function prep(sql){
  const statement=db.prepare(sql);
- return {bind(...args){return {first:async()=>statement.get(...args),all:async()=>({results:statement.all(...args)}),run:async()=>({meta:{changes:Number(statement.run(...args).changes)}})}},all:async()=>({results:statement.all()})};
+ return {bind(...args){return {first:async()=>statement.get(...args),all:async()=>({results:statement.all(...args)}),run:async()=>({meta:{changes:Number(statement.run(...args).changes)}})}},all:async()=>({results:statement.all()}),first:async()=>statement.get()};
 }
 const bucket=new Map();
 const env={BROWSER_PASSWORD:'test-password',IMPORT_TOKEN:'test-import',DB:{prepare:prep,batch:async statements=>{const results=[];for(const s of statements)results.push(await s.run());return results}},THUMBNAILS:{put:async(k,v)=>bucket.set(k,v),get:async k=>bucket.has(k)?{body:bucket.get(k)}:null},ASSETS:{fetch:async()=>new Response('HTML')}};
@@ -123,4 +124,65 @@ test('exact collections, multiple projects, nested folders, directories and auth
  assert.ok(edited.thumbnail_url);assert.equal(edited.path,meta[0].source_path);
  assert.equal((await (await call('/api/import-metadata','POST',bearer,JSON.stringify([meta[0]]))).json()).applied,0);
  assert.equal((await get('/api/directory',{kind:'person',q:'Example Person'})).total,1);
+});
+
+test('remove exact tags in bulk without disturbing other fields or reintroducing them automatically',async()=>{
+ const paths=['/Energy/EFWD/Studio Records/07 September/CCL/a.mp4','/Energy/EFWD/Studio Records/07 September/CCL/b.mp4'];
+ const originals=paths.map((path,i)=>({...row,asset_key:'demo.example/9:'+i,file_id:'9:'+i,path,direct_link:'lucid://demo.example/file/9:'+i+'/'+path.split('/').at(-1)}));
+ assert.equal((await call('/api/import','POST',bearer,JSON.stringify(originals))).status,200);
+ const meta=originals.map((a,i)=>({asset_key:a.asset_key,source_path:a.path,display_name:'07 September clip '+i,project:i?'Other project':'07 September',series:'Studio Records',companies:'CCL; CCL Group',people_filmed:'',candidate_people:'',project_people:'',videographer:'',location:'',content_type:'Interview',production_stage:'',recording_date:'2026-09-07',keywords:'',review_status:'automatic',evidence:'fixture'}));
+ assert.equal((await (await call('/api/import-metadata','POST',bearer,JSON.stringify(meta))).json()).applied,2);
+ const edits=meta.map(m=>({asset_key:m.asset_key,source_path:m.source_path,expected_evidence:'fixture',changes:{},remove_tags:{project:['07 september']}}));
+ const post=(records,auth=bearer)=>call('/api/edit-metadata','POST',auth,JSON.stringify(records));
+ assert.equal((await post(edits,basic)).status,401);
+ assert.equal((await post([{...edits[0],remove_tags:{asset_key:['demo.example/9:0']}}])).status,400);
+ assert.deepEqual(await (await post(edits)).json(),{accepted:2,applied:1,skipped:1});
+ const first=db.prepare('SELECT * FROM asset_metadata WHERE asset_key=?').get(meta[0].asset_key);
+ const second=db.prepare('SELECT * FROM asset_metadata WHERE asset_key=?').get(meta[1].asset_key);
+ assert.equal(first.project,'');assert.equal(first.companies,'CCL; CCL Group');assert.equal(first.display_name,meta[0].display_name);assert.equal(first.review_status,'verified');
+ assert.equal(second.project,'Other project');assert.equal(second.review_status,'automatic');
+ assert.equal((await (await call('/api/import-metadata','POST',bearer,JSON.stringify([meta[0]]))).json()).applied,0);
+ const removeCompany={...edits[0],expected_evidence:first.evidence,remove_tags:{companies:['ccl']}};
+ assert.equal((await (await post([removeCompany])).json()).applied,1);
+ const after=db.prepare('SELECT * FROM asset_metadata WHERE asset_key=?').get(meta[0].asset_key);
+ assert.equal(after.companies,'CCL Group');assert.equal(after.recording_date,'2026-09-07');
+ assert.equal((await (await call('/api/collections?collection=project&name=07+September')).json()).total,0);
+ assert.equal((await (await call('/api/collections?collection=company&name=CCL')).json()).total,1);
+ assert.deepEqual(await (await post([{...removeCompany,expected_evidence:after.evidence}])).json(),{accepted:1,applied:0,skipped:1});
+});
+
+test('V1.3 snapshot, WNE allocation, manual provenance and conservative archive decisions',async()=>{
+ const get=async(path,auth=basic)=>{const r=await call(path,'GET',auth);assert.equal(r.status,200);return r.json()};
+ const post=(path,record,auth=bearer)=>call(path,'POST',auth,JSON.stringify(record));
+ assert.equal((await call('/api/storage','GET',null)).status,401);
+ assert.equal((await get('/api/storage')).snapshot,null);
+ const now=new Date().toISOString(),old=new Date(Date.now()-210*86400000).toISOString(),oldDate=old.slice(0,10);
+ const snap={scope:'/Energy',started_at:now,finished_at:now,errors:0,skipped_links:0,skipped_special:0,total_bytes:4000000000000,file_count:30,groups:[
+  {path:'/Energy/Energy Voice/Project A',bytes:1000000000000,files:10,latest_modified:old,mp4_mov_bytes:500000000000,mp4_mov_files:5},
+  {path:'/Energy/WNE/WNE 2026',bytes:1000000000000,files:10,latest_modified:old,mp4_mov_bytes:600000000000,mp4_mov_files:6},
+  {path:'/Energy/Production',bytes:2000000000000,files:10,latest_modified:old,mp4_mov_bytes:0,mp4_mov_files:0}
+ ]};
+ assert.equal((await post('/api/import-storage',snap,basic)).status,401);
+ assert.equal((await post('/api/import-storage',{...snap,total_bytes:1})).status,400);
+ assert.equal((await (await post('/api/import-storage',snap)).json()).applied,true);
+ assert.equal((await (await post('/api/import-storage',snap)).json()).applied,false);
+ let s=await get('/api/storage');assert.equal(s.allocation,4500000000000);assert.equal(s.target,3600000000000);assert.equal(s.snapshot.total_bytes,4000000000000);assert.equal(s.snapshot.groups[1].reviewable,true);assert.equal(s.snapshot.groups[2].reviewable,false);
+ const project={project_path:'/Energy/WNE/WNE 2026',lifecycle:'completed',completed_on:oldDate,last_added:'',last_access:'',coverage_since:'',no_access_confirmed:0,note:'',expected_revision:null};
+ assert.equal((await post('/api/edit-archive-review',project,basic)).status,401);
+ assert.equal((await (await post('/api/edit-archive-review',project)).json()).updated,true);
+ s=await get('/api/storage');let g=s.snapshot.groups[1];assert.equal(g.decision.status,'needs_history');
+ const confirmed={...project,last_added:oldDate,coverage_since:oldDate,no_access_confirmed:1,note:'Verified fixture records',expected_revision:g.review.revision};
+ assert.equal((await post('/api/edit-archive-review',{...confirmed,note:''})).status,400);
+ assert.equal((await (await post('/api/edit-archive-review',confirmed)).json()).updated,true);
+ assert.equal((await post('/api/edit-archive-review',confirmed)).status,409);
+ s=await get('/api/storage');assert.equal(s.snapshot.groups[1].decision.status,'priority');
+ const fresh=new Date(Date.now()+1000).toISOString();
+ assert.equal((await (await post('/api/import-storage',{...snap,finished_at:fresh,errors:1})).json()).applied,true);
+ s=await get('/api/storage');assert.equal(s.snapshot.complete,false);assert.equal(s.snapshot.groups[1].decision.status,'needs_scan');
+ const p={asset_key:'demo.example/9:0',source_path:'/Energy/EFWD/Studio Records/07 September/CCL/a.mp4',expected_revision:null,filmed_by:'Example Camera Operator',date_filmed:'2026-09-07',uploaded_by:'Example Uploader',date_added:'2026-09-08'};
+ assert.equal((await post('/api/edit-provenance',p,basic)).status,401);
+ assert.equal((await post('/api/edit-provenance',{...p,date_filmed:'2026-02-31'})).status,400);
+ assert.equal((await (await post('/api/edit-provenance',p)).json()).updated,true);
+ assert.equal((await post('/api/edit-provenance',p)).status,409);
+ let a=(await get('/api/assets?status=all&q=Example+Uploader')).items[0];assert.equal(a.filmed_by,p.filmed_by);assert.equal(a.date_added,p.date_added);assert.equal(a.path,p.source_path);
 });

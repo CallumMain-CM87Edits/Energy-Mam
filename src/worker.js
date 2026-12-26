@@ -1,3 +1,4 @@
+import {storageWrites,handleStorage} from './storage.js';
 const MAX_IMAGE = 1024 * 1024;
 const SAFE_HOST = /^[a-z0-9][a-z0-9.-]{0,127}$/i;
 const SAFE_ID = /^\d{1,20}:\d{1,20}$/;
@@ -65,7 +66,7 @@ const META_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
  AND (${META_UPDATE_FIELDS.map(k=>'asset_metadata.'+k+' IS NOT excluded.'+k).join(' OR ')})`;
 const META_SELECT=META_UPDATE_FIELDS.map(k=>'m.'+k).join(',');
 function decorate(row){return {...row,thumbnail_url:row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}}
-const ASSET_FROM=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path';
+const ASSET_FROM=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path LEFT JOIN asset_provenance p ON p.asset_key=a.asset_key AND p.source_path=a.path';
 const COLLECTION_FIELDS={
  company:'companies',project:'project',person:'people_filmed',candidate:'candidate_people',
  project_person:'project_people',content:'content_type'
@@ -104,7 +105,7 @@ function assetQuery(u){
   conditions.push("substr(a.path,1,length(?)+1)=?||'/'");args.push(folder,folder);
   if(direct){conditions.push("instr(substr(a.path,length(?)+2),'/')=0");args.push(folder)}
  }
- const haystack=normalized("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||"));
+ const haystack=normalized("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||")+"||' '||COALESCE(p.filmed_by,'')||' '||COALESCE(p.uploaded_by,'')||' '||COALESCE(p.date_filmed,'')||' '||COALESCE(p.date_added,'')");
  const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,12);
  for(const term of tokens){conditions.push("instr("+haystack+",?)>0");args.push(term)}
  return {kind,name,folder,direct,where:conditions.length?' WHERE '+conditions.join(' AND '):'',args};
@@ -151,6 +152,7 @@ function groupedCollection(rows,query){
 const DIRECTORY_KINDS=new Set(['company','project','person','candidate','project_person']);
 const EDIT_FIELDS=new Set(['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords']);
 const APPEND_FIELDS=new Set(['companies','people_filmed','candidate_people','project_people','keywords']);
+const REMOVE_FIELDS=new Set([...APPEND_FIELDS,'project','content_type','series','location','production_stage']);
 const EDIT_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
  SELECT ${META_FIELDS.map(()=>'?').join(',')} WHERE EXISTS(SELECT 1 FROM assets a LEFT JOIN asset_metadata old ON old.asset_key=a.asset_key
  WHERE a.asset_key=? AND a.path=? AND ((old.asset_key IS NULL AND ? IS NULL) OR (old.source_path=a.path AND old.evidence IS ?)))
@@ -161,6 +163,13 @@ function appendTags(old,value){
   const key=item.toLowerCase();if(!seen.has(key)){seen.add(key);out.push(item)}
  }
  return out.join('; ');
+}
+function removeTags(old,values,multi){
+ const unwanted=new Set(values.map(v=>v.trim().toLowerCase()));
+ if(!multi)return unwanted.has(old.trim().toLowerCase())?'':old;
+ const labels=old.split(';').map(v=>v.trim()).filter(Boolean);
+ const remaining=labels.filter(v=>!unwanted.has(v.toLowerCase()));
+ return remaining.length===labels.length?old:remaining.join('; ');
 }
 async function editMetadata(req,env){
  if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
@@ -173,7 +182,15 @@ async function editMetadata(req,env){
   for(const e of edits){
    if(!e||typeof e.asset_key!=='string'||!(/[a-z0-9.-]+\/\d+:\d+$/i.test(e.asset_key))||e.asset_key.length>180||typeof e.source_path!=='string'||!folderValid(e.source_path.slice(0,e.source_path.lastIndexOf('/'))))throw Error('Invalid asset identity or path');
    if(e.expected_evidence!==null&&(typeof e.expected_evidence!=='string'||e.expected_evidence.length>2048))throw Error('Missing review version; reload');
-   if(!e.changes||typeof e.changes!=='object'||Array.isArray(e.changes)||!Object.keys(e.changes).length)throw Error('Choose fields to edit');
+   if(!e.changes||typeof e.changes!=='object'||Array.isArray(e.changes))throw Error('Invalid edit fields');
+   const removals=e.remove_tags??{};
+   if(!removals||typeof removals!=='object'||Array.isArray(removals))throw Error('Invalid tag removals');
+   let removeCount=0;
+   for(const [k,values] of Object.entries(removals)){
+    if(!REMOVE_FIELDS.has(k)||!Array.isArray(values)||!values.length||values.length>100||values.some(v=>typeof v!=='string'||!v.trim()||v.length>(META_LIMITS[k]||512)||/[\x00\r\n]/.test(v)))throw Error('Invalid removal field: '+k);
+    removeCount+=values.length;
+   }
+   if(!Object.keys(e.changes).length&&!removeCount)throw Error('Choose fields or tags to edit');
    for(const [k,v] of Object.entries(e.changes)){
     if(!EDIT_FIELDS.has(k)||typeof v!=='string'||v.length>(META_LIMITS[k]||512)||/[\x00\r\n]/.test(v))throw Error('Invalid edit field: '+k);
    }
@@ -190,20 +207,26 @@ async function editMetadata(req,env){
    const r=Object.fromEntries(META_FIELDS.map(k=>[k,old[k]??'']));
    r.asset_key=e.asset_key;r.source_path=old.path;r.display_name=r.display_name||old.filename;
    for(const [k,v] of Object.entries(e.changes))r[k]=(e.append_fields||[]).includes(k)?appendTags(r[k],v):v.trim();
+   let removed=false;
+   for(const [k,values] of Object.entries(e.remove_tags||{})){
+    const next=removeTags(r[k],values,APPEND_FIELDS.has(k));if(next!==r[k])removed=true;r[k]=next;
+   }
+   // Do not protect an untouched row merely because a selected label was absent.
+   if(!Object.keys(e.changes).length&&!removed)continue;
    r.review_status='verified';
    // Evidence also provides an optimistic concurrency marker.
    r.evidence=(old.evidence||'').slice(0,1840)+'; Manual review '+new Date().toISOString()+' '+crypto.randomUUID();
-   records.push(cleanMetadata(r));
+   records.push({r:cleanMetadata(r),e});
   }
  }catch(e){return reply({error:e.message},400)}
- const results=await env.DB.batch(records.map((r,i)=>env.DB.prepare(EDIT_UPSERT).bind(...META_FIELDS.map(k=>r[k]),r.asset_key,r.source_path,edits[i].expected_evidence,edits[i].expected_evidence)));
+ const results=records.length?await env.DB.batch(records.map(({r,e})=>env.DB.prepare(EDIT_UPSERT).bind(...META_FIELDS.map(k=>r[k]),r.asset_key,r.source_path,e.expected_evidence,e.expected_evidence))):[];
  const applied=results.reduce((n,r)=>n+(r.meta?.changes||0),0);
- return reply({accepted:records.length,applied,skipped:records.length-applied});
+ return reply({accepted:edits.length,applied,skipped:edits.length-applied});
 }
 async function handler(req,env){
  const u=new URL(req.url), route=u.pathname;
  // All routes, including static files, pass through this gate.
- const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata'||route==='/api/edit-metadata';
+ const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata'||route==='/api/edit-metadata'||storageWrites.has(route);
  const auth=req.headers.get('Authorization')||'';
  if(write){
   if(!env.IMPORT_TOKEN||!await equal(auth,'Bearer '+env.IMPORT_TOKEN))return reply({error:'Unauthorized'},401);
@@ -212,6 +235,8 @@ async function handler(req,env){
   let decoded='';try{if(auth.startsWith('Basic '))decoded=atob(auth.slice(6))}catch{}
   if(!await equal(decoded,'mam:'+env.BROWSER_PASSWORD))return reply({error:'Authentication required'},401,{'WWW-Authenticate':'Basic realm="Private Media Library", charset="UTF-8"'});
  }
+ if(storageWrites.has(route)&&req.method==='POST')return handleStorage(req,env,route,reply);
+ if(route==='/api/storage'&&req.method==='GET')return handleStorage(req,env,route,reply);
  if(write&&req.method==='POST'&&route==='/api/edit-metadata')return editMetadata(req,env);
  if(write&&req.method==='POST'&&route==='/api/import'){
   if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
@@ -281,7 +306,7 @@ async function handler(req,env){
  if(route==='/api/assets'){
   let query;try{query=assetQuery(u)}catch(e){return reply({error:e.message},400)}
   const page=Math.max(1,Math.min(1000,Number.parseInt(u.searchParams.get('page')||'1',10)||1)),limit=48;
-  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+ASSET_FROM+query.where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
+  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+',p.filmed_by,p.date_filmed,p.uploaded_by,p.date_added,p.updated_at AS provenance_revision'+ASSET_FROM+query.where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
   return reply({items:list.results.map(decorate),total:count.total,page,limit});
  }
  if(route.startsWith('/api/thumbnail/')){
