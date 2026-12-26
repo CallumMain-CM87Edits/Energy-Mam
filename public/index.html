@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Energy Media Library</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body>
-<header><div class="brandmark"><span class="mark">E</span><div><strong>Energy Media Library</strong><small>LucidLink Classic · Internal pilot · V1.3</small></div></div><span class="private">Private catalogue</span></header>
+<header><div class="brandmark"><span class="mark">E</span><div><strong>Energy Media Library</strong><small>LucidLink Classic · Internal pilot · V1.4</small></div></div><span class="private">Private catalogue</span></header>
 <main>
  <nav class="library-nav" aria-label="Catalogue views">
   <a id="nav-assets" href="#">Assets</a><a id="nav-company" href="#directory=company">Companies</a><a id="nav-project" href="#directory=project">Projects &amp; events</a><a id="nav-person" href="#directory=person">People</a><a id="nav-storage" href="#view=storage">Storage &amp; archive</a>
@@ -13,6 +13,8 @@
  <label>Brand<select id="brand"><option value="">All brands</option><option>Energy Voice</option><option>E-FWD</option></select></label>
  <label>Processing status<select id="status"><option value="created">Eligible videos</option><option value="all">All indexed videos</option><option value="short">15 seconds or less</option><option value="failed">Needs review</option></select></label>
  <label>Content type<select id="content"><option value="">All content types</option><option>Interview</option><option>B-roll</option><option>Drone</option><option>Podcast</option><option>Stock footage</option><option>Staff footage</option><option>Graphics</option></select></label>
+ <label>Year added to LucidLink<select id="added_year"><option value="">All years</option><option value="unknown">Unknown date</option></select></label>
+ <label>Month added<select id="added_month" disabled><option value="">All months</option></select></label>
  <label class="check-filter"><input type="checkbox" id="hide_aux"><span>Hide known proxies and obsolete items</span></label>
  </section>
  <div id="resultsbar" class="resultsbar"><strong id="count" aria-live="polite"></strong><span id="notice" role="status"></span></div>

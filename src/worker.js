@@ -66,7 +66,8 @@ const META_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
  AND (${META_UPDATE_FIELDS.map(k=>'asset_metadata.'+k+' IS NOT excluded.'+k).join(' OR ')})`;
 const META_SELECT=META_UPDATE_FIELDS.map(k=>'m.'+k).join(',');
 function decorate(row){return {...row,thumbnail_url:row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}}
-const ASSET_FROM=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path LEFT JOIN asset_provenance p ON p.asset_key=a.asset_key AND p.source_path=a.path';
+const ADDED_DATE="COALESCE(NULLIF(p.date_added,''),ad.date_added)";
+const ASSET_FROM=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path LEFT JOIN asset_provenance p ON p.asset_key=a.asset_key AND p.source_path=a.path LEFT JOIN asset_audit_added ad ON ad.asset_key=a.asset_key';
 const COLLECTION_FIELDS={
  company:'companies',project:'project',person:'people_filmed',candidate:'candidate_people',
  project_person:'project_people',content:'content_type'
@@ -87,6 +88,11 @@ function assetQuery(u){
  if(brand&&!['Energy Voice','E-FWD'].includes(brand)||status!=='all'&&!statuses.has(status))throw Error('Invalid filter');
  if((kind&&!Object.hasOwn(COLLECTION_FIELDS,kind))||Boolean(kind)!==Boolean(name)||name.length>512||(folder&&(!kind||!folderValid(folder)))||(direct&&!folder))throw Error('Invalid collection');
  const conditions=[],args=[];
+ const year=p.get('added_year')||'',month=p.get('added_month')||'';
+ if(year&&year!=='unknown'&&!/^\d{4}$/.test(year)||month&&(!/^0[1-9]$|^1[0-2]$/.test(month)||!/^\d{4}$/.test(year)))throw Error('Invalid added date filter');
+ if(year==='unknown')conditions.push(ADDED_DATE+' IS NULL');
+ else if(year){conditions.push('substr('+ADDED_DATE+',1,'+(month?7:4)+')=?');args.push(month?year+'-'+month:year)}
+
  if(brand){conditions.push('a.brand=?');args.push(brand)}
  if(status!=='all'){conditions.push('a.status=?');args.push(status)}
  if(p.get('hide_aux')==='1')conditions.push("COALESCE(m.production_stage,'') NOT IN ('Proxy','Obsolete')");
@@ -105,7 +111,7 @@ function assetQuery(u){
   conditions.push("substr(a.path,1,length(?)+1)=?||'/'");args.push(folder,folder);
   if(direct){conditions.push("instr(substr(a.path,length(?)+2),'/')=0");args.push(folder)}
  }
- const haystack=normalized("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||")+"||' '||COALESCE(p.filmed_by,'')||' '||COALESCE(p.uploaded_by,'')||' '||COALESCE(p.date_filmed,'')||' '||COALESCE(p.date_added,'')");
+ const haystack=normalized("a.brand||' '||a.path||' '||a.file_id||' '||a.asset_key||' '||"+['display_name','project','series','companies','people_filmed','candidate_people','project_people','videographer','location','content_type','production_stage','recording_date','keywords'].map(k=>"COALESCE(m."+k+",'')").join("||' '||")+"||' '||COALESCE(p.filmed_by,'')||' '||COALESCE(p.uploaded_by,'')||' '||COALESCE(p.date_filmed,'')||' '||COALESCE("+ADDED_DATE+",'')");
  const tokens=q.toLowerCase().split(/\s+/).filter(Boolean).slice(0,12);
  for(const term of tokens){conditions.push("instr("+haystack+",?)>0");args.push(term)}
  return {kind,name,folder,direct,where:conditions.length?' WHERE '+conditions.join(' AND '):'',args};
@@ -226,7 +232,7 @@ async function editMetadata(req,env){
 async function handler(req,env){
  const u=new URL(req.url), route=u.pathname;
  // All routes, including static files, pass through this gate.
- const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata'||route==='/api/edit-metadata'||storageWrites.has(route);
+ const write=route==='/api/import'||route==='/api/upload'||route==='/api/import-metadata'||route==='/api/edit-metadata'||route==='/api/import-audit-dates'||storageWrites.has(route);
  const auth=req.headers.get('Authorization')||'';
  if(write){
   if(!env.IMPORT_TOKEN||!await equal(auth,'Bearer '+env.IMPORT_TOKEN))return reply({error:'Unauthorized'},401);
@@ -238,6 +244,35 @@ async function handler(req,env){
  if(storageWrites.has(route)&&req.method==='POST')return handleStorage(req,env,route,reply);
  if(route==='/api/storage'&&req.method==='GET')return handleStorage(req,env,route,reply);
  if(write&&req.method==='POST'&&route==='/api/edit-metadata')return editMetadata(req,env);
+ if(write&&req.method==='POST'&&route==='/api/import-audit-dates'){
+  if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
+  const raw=await req.text();if(raw.length>300000)return reply({error:'Batch too large'},413);
+  let rows;try{
+   rows=JSON.parse(raw);
+   if(!Array.isArray(rows)||!rows.length||rows.length>25)throw Error('Expected 1–25 dates');
+   const seen=new Set();
+   for(const r of rows){
+    if(!r||typeof r.asset_key!=='string'||typeof r.source_path!=='string'||!folderValid(r.source_path)||!(/\.(mov|mp4)$/i.test(r.source_path)))throw Error('Invalid audit media path');
+    const [host,id,...extra]=r.asset_key.split('/');
+    if(extra.length||!SAFE_HOST.test(host)||!SAFE_ID.test(id)||seen.has(r.asset_key))throw Error('Invalid or duplicate audit identity');
+    seen.add(r.asset_key);
+    if(!Number.isSafeInteger(r.created_us)||r.created_us<946684800000000||r.created_us>Date.now()*1000+86400000000)throw Error('Invalid audit timestamp');
+   }
+  }catch(e){return reply({error:e.message},400)}
+  // A FileCreate observed for a stable ID may predate a rename. Require exact
+  // current identity, not basename or filename matching. Never write provenance.
+  const day=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit'});
+  const results=await env.DB.batch(rows.map(r=>{
+   const parts=Object.fromEntries(day.formatToParts(new Date(Math.floor(r.created_us/1000))).map(p=>[p.type,p.value]));
+   const date=parts.year+'-'+parts.month+'-'+parts.day;
+   return env.DB.prepare(`INSERT INTO asset_audit_added(asset_key,created_us,date_added)
+    SELECT asset_key,?,? FROM assets WHERE asset_key=?
+    ON CONFLICT(asset_key) DO UPDATE SET created_us=excluded.created_us,date_added=excluded.date_added
+    WHERE excluded.created_us<asset_audit_added.created_us`).bind(r.created_us,date,r.asset_key)
+  }));
+  const applied=results.reduce((n,r)=>n+(r.meta?.changes||0),0);
+  return reply({accepted:rows.length,applied,skipped:rows.length-applied});
+ }
  if(write&&req.method==='POST'&&route==='/api/import'){
   if(Number(req.headers.get('Content-Length')||0)>300000)return reply({error:'Batch too large'},413);
   const raw=await req.text();if(raw.length>300000)return reply({error:'Batch too large'},413);
@@ -276,6 +311,10 @@ async function handler(req,env){
  }
  if(write)return reply({error:'Method not allowed'},405);
  if(req.method!=='GET'&&req.method!=='HEAD')return reply({error:'Method not allowed'},405);
+ if(route==='/api/added-years'){
+  const {results}=await env.DB.prepare("SELECT substr("+ADDED_DATE+",1,4) AS year,COUNT(*) AS count"+ASSET_FROM+" GROUP BY year ORDER BY year DESC").all();
+  return reply({years:results.filter(r=>r.year).map(r=>r.year),unknown:results.filter(r=>!r.year).reduce((n,r)=>n+r.count,0)});
+ }
  if(route==='/api/stats'){
   const {results}=await env.DB.prepare('SELECT status,COUNT(*) AS count,SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS previews FROM assets GROUP BY status').all();
   return reply({results});
@@ -306,7 +345,7 @@ async function handler(req,env){
  if(route==='/api/assets'){
   let query;try{query=assetQuery(u)}catch(e){return reply({error:e.message},400)}
   const page=Math.max(1,Math.min(1000,Number.parseInt(u.searchParams.get('page')||'1',10)||1)),limit=48;
-  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+',p.filmed_by,p.date_filmed,p.uploaded_by,p.date_added,p.updated_at AS provenance_revision'+ASSET_FROM+query.where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
+  const [list,count]=await Promise.all([env.DB.prepare('SELECT a.*,'+META_SELECT+',p.filmed_by,p.date_filmed,p.uploaded_by,p.date_added,ad.date_added AS audit_date_added,'+ADDED_DATE+' AS effective_date_added,p.updated_at AS provenance_revision'+ASSET_FROM+query.where+' ORDER BY COALESCE(m.display_name,a.filename) COLLATE NOCASE,a.asset_key LIMIT ? OFFSET ?').bind(...query.args,limit,(page-1)*limit).all(),env.DB.prepare('SELECT COUNT(*) AS total'+ASSET_FROM+query.where).bind(...query.args).first()]);
   return reply({items:list.results.map(decorate),total:count.total,page,limit});
  }
  if(route.startsWith('/api/thumbnail/')){

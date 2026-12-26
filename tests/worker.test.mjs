@@ -7,6 +7,7 @@ const db=new DatabaseSync(':memory:');db.exec(readFileSync(new URL('../schema.sq
 db.exec(readFileSync(new URL('../migrations/002_metadata.sql',import.meta.url),'utf8'));
 db.exec(readFileSync(new URL('../migrations/003_storage_provenance.sql',import.meta.url),'utf8'));
 db.exec(readFileSync(new URL('../migrations/002_metadata.sql',import.meta.url),'utf8'));
+db.exec(readFileSync(new URL('../migrations/004_audit_dates.sql',import.meta.url),'utf8'));
 function prep(sql){
  const statement=db.prepare(sql);
  return {bind(...args){return {first:async()=>statement.get(...args),all:async()=>({results:statement.all(...args)}),run:async()=>({meta:{changes:Number(statement.run(...args).changes)}})}},all:async()=>({results:statement.all()}),first:async()=>statement.get()};
@@ -185,4 +186,32 @@ test('V1.3 snapshot, WNE allocation, manual provenance and conservative archive 
  assert.equal((await (await post('/api/edit-provenance',p)).json()).updated,true);
  assert.equal((await post('/api/edit-provenance',p)).status,409);
  let a=(await get('/api/assets?status=all&q=Example+Uploader')).items[0];assert.equal(a.filmed_by,p.filmed_by);assert.equal(a.date_added,p.date_added);assert.equal(a.path,p.source_path);
+});
+
+test('V1.4 audit dates, UK day boundaries, date filters on directories and collection drilldowns',async()=>{
+ const post=(records,auth=bearer)=>call('/api/import-audit-dates','POST',auth,JSON.stringify(records));
+ const audit={asset_key:'demo.example/3:3',source_path:'/Energy/Energy Voice/ADIPEC 2026/Extra/d.mp4',created_us:Date.parse('2026-09-30T23:30:00Z')*1000};
+ assert.equal((await post([audit],basic)).status,401);
+ assert.equal((await post([{...audit,created_us:1790000000}])).status,400);
+ assert.equal((await post([{...audit,source_path:'/Other/d.mp4'}])).status,400);
+ assert.equal((await (await post([{...audit,asset_key:'demo.example/99:99'}])).json()).applied,0);
+ assert.equal((await (await post([audit])).json()).applied,1);
+ assert.equal((await (await post([audit])).json()).applied,0);
+ const get=async p=>{const r=await call(p);assert.equal(r.status,200);return r.json()};
+ assert.equal((await get('/api/assets?added_year=2026&added_month=10')).items[0].effective_date_added,'2026-10-01');
+ assert.equal((await get('/api/collections?collection=project&name=ADIPEC+2026&added_year=2026&added_month=10')).total,1);
+ assert.equal((await get('/api/directory?kind=project&added_year=2026&added_month=10')).items[0].label,'ADIPEC 2026');
+ assert.equal((await get('/api/assets?added_year=2025')).total,0);
+ assert.equal((await get('/api/assets?added_year=unknown')).items.some(r=>r.asset_key===audit.asset_key),false);
+ assert.equal((await call('/api/assets?added_month=10')).status,400);
+ assert.equal((await call('/api/assets?added_year=2026&added_month=13')).status,400);
+ assert.ok((await get('/api/added-years')).years.includes('2026'));
+ // Earlier historic creation wins; manual confirmation takes precedence.
+ assert.equal((await (await post([{...audit,created_us:Date.parse('2025-12-25T12:00:00Z')*1000}])).json()).applied,1);
+ assert.equal((await get('/api/assets?added_year=2025')).total,1);
+ const manual={asset_key:audit.asset_key,source_path:audit.source_path,expected_revision:null,filmed_by:'',date_filmed:'',uploaded_by:'',date_added:'2026-05-01'};
+ assert.equal((await call('/api/edit-provenance','POST',bearer,JSON.stringify(manual))).status,200);
+ assert.equal((await get('/api/assets?added_year=2025')).total,0);
+ const a=(await get('/api/assets?added_year=2026&added_month=05')).items[0];
+ assert.equal(a.date_added,manual.date_added);assert.equal(a.audit_date_added,'2025-12-25');
 });

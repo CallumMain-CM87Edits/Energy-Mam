@@ -40,7 +40,7 @@ function tagList(a){
  add(a.content_type,'content-tag','content');return tags;
 }
 function details(a){
- const fields=[['Filmed by (confirmed)',a.filmed_by],['Date filmed (confirmed)',a.date_filmed],['Uploaded by (confirmed)',a.uploaded_by],['Date added to LucidLink (confirmed)',a.date_added],['Company associations',a.companies],['People filmed (reviewed)',a.people_filmed],['Named video candidates (unverified)',a.candidate_people],['Project people (unverified)',a.project_people],['Project',a.project],['Series',a.series],['Videographer (folder inferred)',a.videographer],['Location (folder inferred)',a.location],['Recording date (filename inferred)',a.recording_date],['Content type',a.content_type],['Production stage',a.production_stage],['Keywords',a.keywords],['Metadata review',a.review_status==='verified'?'Verified':a.review_status==='needs_review'?'Needs review':a.review_status?'Automatic':'Not enriched'],['Evidence',a.evidence]];
+ const fields=[['Filmed by (confirmed)',a.filmed_by],['Date filmed (confirmed)',a.date_filmed],['Uploaded by (confirmed)',a.uploaded_by],['Date added to LucidLink (confirmed)',a.date_added],['Date added to LucidLink (audit creation)',a.audit_date_added],['Company associations',a.companies],['People filmed (reviewed)',a.people_filmed],['Named video candidates (unverified)',a.candidate_people],['Project people (unverified)',a.project_people],['Project',a.project],['Series',a.series],['Videographer (folder inferred)',a.videographer],['Location (folder inferred)',a.location],['Recording date (filename inferred)',a.recording_date],['Content type',a.content_type],['Production stage',a.production_stage],['Keywords',a.keywords],['Metadata review',a.review_status==='verified'?'Verified':a.review_status==='needs_review'?'Needs review':a.review_status?'Automatic':'Not enriched'],['Evidence',a.evidence]];
  const d=el('details','asset-details'),summary=el('summary',null,'Metadata');
  const list=el('dl');
  for(const [label,value] of fields)if(value){list.append(el('dt',null,label),el('dd',null,value))}
@@ -70,9 +70,22 @@ async function stats(){try{const r=await fetch('/api/stats');if(!r.ok)throw Erro
 let route=null,homeFilters=null;
 const selection=new Map();let visibleAssets=[],editing=[],saving=false;
 function filters(){
- return {q:$('q').value,brand:$('brand').value,status:$('status').value,content:$('content').value,hide_aux:$('hide_aux').checked?'1':'0'};
+ return {q:$('q').value,brand:$('brand').value,status:$('status').value,content:$('content').value,hide_aux:$('hide_aux').checked?'1':'0',added_year:$('added_year').value,added_month:$('added_month').value};
 }
 function setFilters(f){for(const id of ['q','brand','status','content'])$(id).value=f[id]||'';$('hide_aux').checked=f.hide_aux==='1'}
+function updateMonth(){const enabled=/^\d{4}$/.test($('added_year').value);$('added_month').disabled=!enabled;if(!enabled)$('added_month').value=''}
+for(let i=1;i<=12;i++){const o=el('option',null,new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,i-1,1))));o.value=String(i).padStart(2,'0');$('added_month').append(o)}
+async function addedYears(){
+ try{
+  const r=await fetch('/api/added-years');if(!r.ok)throw Error();
+  const data=await r.json(),select=$('added_year'),prior=select.value;
+  select.replaceChildren();for(const [v,l] of [['','All years'],...data.years.map(y=>[y,y]),['unknown','Unknown date']]){const o=el('option',null,l);o.value=v;select.append(o)}
+  if([...select.options].some(o=>o.value===prior))select.value=prior;
+  updateMonth();
+ }catch{/* existing all/unknown choices remain available */}
+}
+$('added_year').addEventListener('change',updateMonth);
+
 function routeChanged(){
  clearTimeout(timer);
  const next=readRoute();
@@ -182,7 +195,7 @@ async function load(){
  }catch(e){if(e.name!=='AbortError'&&active===controller){$('notice').textContent=e.message;$('grid').replaceChildren(el('div','empty','Check the database configuration and try again.'))}}
 }
 $('q').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{page=1;selection.clear();load()},300)});
-for(const id of ['brand','status','content','hide_aux'])$(id).addEventListener('change',()=>{clearTimeout(timer);page=1;selection.clear();load()});
+for(const id of ['brand','status','content','hide_aux','added_year','added_month'])$(id).addEventListener('change',()=>{clearTimeout(timer);page=1;selection.clear();load()});
 $('prev').addEventListener('click',()=>{page--;load()});$('next').addEventListener('click',()=>{page++;load()});
 window.addEventListener('hashchange',routeChanged);
 const editableFields=[
@@ -262,7 +275,7 @@ async function saveEditor(){
    applied+=result.applied;skipped+=result.skipped;
    $('editor-status').textContent=fmt.format(applied)+' saved, '+fmt.format(skipped)+' skipped.';
   }
-  $('editor').close();selection.clear();await load();$('notice').textContent=fmt.format(applied)+' updated'+(skipped?' · '+fmt.format(skipped)+' unchanged or skipped; reload and review':'');
+  $('editor').close();selection.clear();await addedYears();await load();$('notice').textContent=fmt.format(applied)+' updated'+(skipped?' · '+fmt.format(skipped)+' unchanged or skipped; reload and review':'');
  }catch(e){$('editor-status').textContent=e.message+' ('+applied+' saved before error). Close and reload to review before retrying.'}
  finally{saving=false;$('save-editor').disabled=false;$('close-editor').disabled=false}
 }
@@ -352,10 +365,10 @@ async function saveRecord(){
  const payload={...recordState.identity};
  for(const input of $('record-fields').querySelectorAll('[data-key]'))payload[input.dataset.key]=input.type==='checkbox'?(input.checked?1:0):input.value;
  recordSaving=true;$('record-save').disabled=true;$('record-close').disabled=true;$('record-token').value='';
- try{const r=await fetch(recordState.endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Error(result.error||'Save failed');$('record-dialog').close();selection.clear();await load();$('notice').textContent='Saved';}
+ try{const r=await fetch(recordState.endpoint,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(payload)});const result=await r.json();if(!r.ok)throw Error(result.error||'Save failed');$('record-dialog').close();selection.clear();await addedYears();await load();$('notice').textContent='Saved';}
  catch(e){$('record-status').textContent=e.message}
  finally{recordSaving=false;$('record-save').disabled=false;$('record-close').disabled=false}
 }
 $('record-save').addEventListener('click',saveRecord);$('record-close').addEventListener('click',()=>{if(!recordSaving){$('record-token').value='';$('record-dialog').close()}});
 $('record-dialog').addEventListener('cancel',e=>{if(recordSaving)e.preventDefault();else $('record-token').value=''});
-stats();routeChanged();
+stats();addedYears();routeChanged();
