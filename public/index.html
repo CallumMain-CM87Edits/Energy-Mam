@@ -12,14 +12,15 @@
   <a id="nav-home" href="#">Home</a><a id="nav-assets" href="#view=assets">All footage</a><a id="nav-project" href="#directory=project">Projects &amp; events</a><a id="nav-company" href="#directory=company">Companies</a><a id="nav-person" href="#directory=person">People</a><a id="nav-storage" href="#view=storage">Storage &amp; archive</a>
  </nav>
  <section id="home-panel" class="home-panel" aria-label="Media Library home" hidden>
-  <div class="home-heading"><h1>Find footage</h1><p>Search the Energy Voice and E-FWD catalogue. Originals remain in LucidLink.</p></div>
+  <div class="home-heading"><h1>Find footage</h1><p>Search active and archived Energy Voice and E-FWD footage. Originals remain in LucidLink.</p></div>
   <form id="home-search" class="home-search">
    <label class="sr-only" for="home-q">Search footage</label>
    <div class="search-line"><input type="search" id="home-q" placeholder="Company, person, project or filename" maxlength="200" autocomplete="off"><button class="primary" type="submit">Search</button></div>
    <div class="home-filters">
     <label>Brand<select id="home-brand"><option value="">All brands</option><option>Energy Voice</option><option>E-FWD</option></select></label>
-    <label>Year added to LucidLink<select id="home-year"><option value="">All years</option><option value="unknown">Unknown date</option></select></label>
-    <label>Month added<select id="home-month" disabled><option value="">All months</option></select></label>
+    <label>Storage location<select id="home-source"><option value="">Both filespaces</option><option value="active">Active</option><option value="archive">Archive</option></select></label>
+    <label>Year originally added<select id="home-year"><option value="">All years</option><option value="unknown">Unknown date</option></select></label>
+    <label>Month originally added<select id="home-month" disabled><option value="">All months</option></select></label>
    </div>
   </form>
   <div class="home-section"><div class="section-heading"><h2>Recently added projects</h2><a href="#directory=project">All projects</a></div><p id="home-date-caption" class="subtle"></p><div id="home-projects" class="home-project-grid" aria-live="polite">Loading projects…</div></div>
@@ -34,8 +35,9 @@
  <label>Brand<select id="brand"><option value="">All brands</option><option>Energy Voice</option><option>E-FWD</option></select></label>
  <label>Processing status<select id="status"><option value="created">Eligible videos</option><option value="all">All indexed videos</option><option value="short">15 seconds or less</option><option value="failed">Needs review</option></select></label>
  <label>Content type<select id="content"><option value="">All content types</option><option>Interview</option><option>B-roll</option><option>Drone</option><option>Podcast</option><option>Stock footage</option><option>Staff footage</option><option>Graphics</option></select></label>
- <label>Year added to LucidLink<select id="added_year"><option value="">All years</option><option value="unknown">Unknown date</option></select></label>
- <label>Month added<select id="added_month" disabled><option value="">All months</option></select></label>
+ <label>Storage location<select id="source"><option value="">Both filespaces</option><option value="active">Active</option><option value="archive">Archive</option></select></label>
+ <label>Year originally added<select id="added_year"><option value="">All years</option><option value="unknown">Unknown date</option></select></label>
+ <label>Month originally added<select id="added_month" disabled><option value="">All months</option></select></label>
  <label class="check-filter"><input type="checkbox" id="hide_aux"><span>Hide known proxies and obsolete items</span></label>
  </section>
  <div id="resultsbar" class="resultsbar"><strong id="count" aria-live="polite"></strong><span id="notice" role="status"></span><div id="view-controls" class="view-controls" hidden><label class="sort-label">Sort<select id="sort"><option value="name">Name A–Z</option><option value="added_desc">Date added: newest</option><option value="added_asc">Date added: oldest</option><option value="duration_desc">Duration: longest</option><option value="size_desc">Size: largest</option></select></label><div class="view-switch" aria-label="Footage layout"><button type="button" id="gallery-view" aria-pressed="true">Gallery</button><button type="button" id="list-view" aria-pressed="false">List</button></div></div><button id="clear-filters" type="button" class="plain-button">Clear filters</button></div>
@@ -75,5 +77,5 @@
  <label class="editor-token">Import token<input id="record-token" type="password" autocomplete="off" placeholder="Existing IMPORT_TOKEN"></label>
  <div class="editor-actions"><button type="button" id="record-save">Save</button><span id="record-status" role="status"></span></div>
 </dialog>
-<footer>Original media stays in LucidLink. Access to originals remains subject to filespace permissions. <span>V1.5</span></footer>
+<footer>Original media stays in LucidLink. Access to originals remains subject to filespace permissions. <span>V1.6</span></footer>
 </body></html>

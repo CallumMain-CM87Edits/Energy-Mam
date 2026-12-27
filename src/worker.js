@@ -1,3 +1,4 @@
+import {ARCHIVE,brandFor,folderValid,safeScopedPath} from './scope.js';
 import {storageWrites,handleStorage} from './storage.js';
 const MAX_IMAGE = 1024 * 1024;
 const SAFE_HOST = /^[a-z0-9][a-z0-9.-]{0,127}$/i;
@@ -16,11 +17,11 @@ function clean(row){
  const {filespace,file_id,path,direct_link,status,checked_at}=row;
  if(typeof filespace!=='string'||!SAFE_HOST.test(filespace)||typeof file_id!=='string'||!SAFE_ID.test(file_id)||row.asset_key!==filespace+'/'+file_id)throw Error('Invalid asset identity');
  if(typeof path!=='string'||path.length>4096||path.split('/').some(x=>x==='..'||x==='.')||path.includes('//')||!(/\.(mov|mp4)$/i.test(path)))throw Error('Invalid path');
- const brand=path.startsWith('/Energy/Energy Voice/')?'Energy Voice':path.startsWith('/Energy/EFWD/')?'E-FWD':null;
+ const brand=brandFor(path,filespace);
  if(!brand)throw Error('Path outside pilot scope');
  const filename=path.split('/').at(-1);
  let link;try{link=new URL(direct_link)}catch{throw Error('Invalid direct link')}
- if(link.protocol!=='lucid:'||link.host!==filespace||link.username||link.password||link.search||link.hash||link.pathname.split('/')[1]!=='file'||link.pathname.split('/')[2]!==file_id||decodeURIComponent(link.pathname.split('/').at(-1))!==filename)throw Error('Invalid direct link');
+ if(link.protocol!=='lucid:'||link.host!==filespace||link.username||link.password|| (link.search&&link.search!=='?reveal=true')||link.hash||link.pathname.split('/').length!==4||link.pathname.split('/')[1]!=='file'||link.pathname.split('/')[2]!==file_id||decodeURIComponent(link.pathname.split('/').at(-1))!==filename)throw Error('Invalid direct link');
  if(!statuses.has(status)||typeof checked_at!=='string'||!Number.isFinite(Date.parse(checked_at)))throw Error('Invalid status or date');
  const duration=row.duration_seconds??null, size=row.size_bytes??null, modified=row.modified_ns==null?null:String(row.modified_ns);
  if(duration!==null&&(!Number.isFinite(duration)||duration<0))throw Error('Invalid duration');
@@ -28,7 +29,7 @@ function clean(row){
  if(modified!==null&&!/^\d{1,30}$/.test(modified))throw Error('Invalid modification timestamp');
  if(status==='created'&&(duration===null||duration<=15||size===null||modified===null))throw Error('Created record lacks eligible metadata');
  if(status==='short'&&(duration===null||duration>15))throw Error('Short record exceeds threshold');
- return {asset_key:row.asset_key,filespace,file_id,path,filename,brand,direct_link,status,duration_seconds:duration,size_bytes:size,modified_ns:modified,checked_at:new Date(checked_at).toISOString()};
+ return {asset_key:row.asset_key,filespace,file_id,path,filename,brand,direct_link:(link.search='',link.toString()),status,duration_seconds:duration,size_bytes:size,modified_ns:modified,checked_at:new Date(checked_at).toISOString()};
 }
 const UPSERT=`INSERT INTO assets(asset_key,filespace,file_id,path,filename,brand,direct_link,status,duration_seconds,size_bytes,modified_ns,checked_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
@@ -49,7 +50,7 @@ function cleanMetadata(row){
  }
  const [host,id,...extra]=r.asset_key.split('/');
  if(extra.length||!SAFE_HOST.test(host)||!SAFE_ID.test(id))throw Error('Invalid asset identity');
- if(!r.source_path.startsWith('/Energy/Energy Voice/')&&!r.source_path.startsWith('/Energy/EFWD/'))throw Error('Invalid source path');
+ if(!safeScopedPath(r.source_path,host))throw Error('Invalid source path');
  if(!r.display_name.trim()||!metaStatuses.has(r.review_status))throw Error('Invalid display name or review status');
  if(r.people_filmed&&r.review_status!=='verified')throw Error('Confirmed people require verified review status');
  if(r.recording_date&&!/^\d{4}-\d{2}-\d{2}$/.test(r.recording_date))throw Error('Invalid recording date');
@@ -66,7 +67,7 @@ const META_UPSERT=`INSERT INTO asset_metadata(${META_FIELDS.join(',')})
  AND (${META_UPDATE_FIELDS.map(k=>'asset_metadata.'+k+' IS NOT excluded.'+k).join(' OR ')})`;
 const META_SELECT=META_UPDATE_FIELDS.map(k=>'m.'+k).join(',');
 function decorate(row){return {...row,thumbnail_url:row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}}
-const ADDED_DATE="COALESCE(NULLIF(p.date_added,''),ad.date_added)";
+const ADDED_DATE="COALESCE(NULLIF(p.date_added,''),CASE WHEN a.filespace!='"+ARCHIVE+"' THEN ad.date_added END)";
 const ASSET_FROM=' FROM assets a LEFT JOIN asset_metadata m ON m.asset_key=a.asset_key AND m.source_path=a.path LEFT JOIN asset_provenance p ON p.asset_key=a.asset_key AND p.source_path=a.path LEFT JOIN asset_audit_added ad ON ad.asset_key=a.asset_key';
 const COLLECTION_FIELDS={
  company:'companies',project:'project',person:'people_filmed',candidate:'candidate_people',
@@ -77,10 +78,6 @@ const GENERIC_GROUPS=new Set(['daily edit','conferences','reporter videos','evol
  'evol  riverside','in focus','efwd events','mega moment','editorial interviews','fwd thinking',
  'breaking news','studio records','stock images of ev team']);
 function normalized(expr){return "replace(replace(lower("+expr+"),'Ø','ø'),'É','é')"}
-function folderValid(path){
- return path.length<=4096&&!/[\x00\r\n]/.test(path)&&!path.includes('//')&&!path.endsWith('/')&&!path.split('/').some(x=>x==='.'||x==='..')&&
- (path==='/Energy/Energy Voice'||path==='/Energy/EFWD'||path.startsWith('/Energy/Energy Voice/')||path.startsWith('/Energy/EFWD/'));
-}
 function assetQuery(u){
  const p=u.searchParams,q=(p.get('q')||'').trim().slice(0,200),brand=p.get('brand')||'';
  const kind=p.get('collection')||'',name=(p.get('name')||'').trim(),folder=p.get('folder')||'',direct=p.get('direct')==='1';
@@ -88,6 +85,8 @@ function assetQuery(u){
  if(brand&&!['Energy Voice','E-FWD'].includes(brand)||status!=='all'&&!statuses.has(status))throw Error('Invalid filter');
  if((kind&&!Object.hasOwn(COLLECTION_FIELDS,kind))||Boolean(kind)!==Boolean(name)||name.length>512||(folder&&(!kind||!folderValid(folder)))||(direct&&!folder))throw Error('Invalid collection');
  const conditions=[],args=[];
+ const source=p.get('source')||'';if(!['','active','archive'].includes(source))throw Error('Invalid location filter');
+ if(source){conditions.push(source==='archive'?'a.filespace=?':'a.filespace!=?');args.push(ARCHIVE)}
  const year=p.get('added_year')||'',month=p.get('added_month')||'';
  if(year&&year!=='unknown'&&!/^\d{4}$/.test(year)||month&&(!/^0[1-9]$|^1[0-2]$/.test(month)||!/^\d{4}$/.test(year)))throw Error('Invalid added date filter');
  if(year==='unknown')conditions.push(ADDED_DATE+' IS NULL');
@@ -119,10 +118,10 @@ function assetQuery(u){
 // Physical project roots use the same convention as V1.1 enrichment.
 // For companies, the known event folders are divided into individual shoots.
 function projectRoot(path,splitEvent=false){
- const parts=path.split('/').slice(0,-1),first=parts[3]||'';
+ const parts=path.split('/').slice(0,-1),offset=parts[1]==='Energy'?3:2,first=parts[offset]||'';
  const event=/^(?:ADIPEC|ONS)\s*\d{4}$/i.test(first);
  const grouping=GENERIC_GROUPS.has(first.toLowerCase())||(splitEvent&&event);
- return parts.slice(0,Math.min(parts.length,grouping?5:4)).join('/');
+ return parts.slice(0,Math.min(parts.length,grouping?offset+2:offset+1)).join('/');
 }
 function thumbnail(row){return row.thumbnail_key?'/api/thumbnail/'+encodeURIComponent(row.asset_key):null}
 function groupedCollection(rows,query){
@@ -145,10 +144,10 @@ function groupedCollection(rows,query){
    // If a collection has files at both an ancestor and its child, merge under
    // the ancestor so cards remain disjoint and their counts equal drill-down.
    const parts=key.split('/');
-   for(let i=3;i<parts.length;i++){const ancestor=parts.slice(0,i).join('/');if(roots.has(ancestor)){key=ancestor;break}}
+   for(let i=parts[1]==='Energy'?3:2;i<parts.length;i++){const ancestor=parts.slice(0,i).join('/');if(roots.has(ancestor)){key=ancestor;break}}
   }
   let g=map.get(key);
-  if(!g){g={path:key,label:key.split('/').at(-1),brand:row.brand,count:0,previews:0,thumbnail_url:null};map.set(key,g)}
+  if(!g){g={path:key,label:key.split('/').at(-1),brand:row.brand,filespace:row.filespace,count:0,previews:0,thumbnail_url:null};map.set(key,g)}
   g.count++;
   if(row.thumbnail_key){g.previews++;if(!g.thumbnail_url)g.thumbnail_url=thumbnail(row)}
  }
@@ -254,7 +253,7 @@ async function handler(req,env){
    for(const r of rows){
     if(!r||typeof r.asset_key!=='string'||typeof r.source_path!=='string'||!folderValid(r.source_path)||!(/\.(mov|mp4)$/i.test(r.source_path)))throw Error('Invalid audit media path');
     const [host,id,...extra]=r.asset_key.split('/');
-    if(extra.length||!SAFE_HOST.test(host)||!SAFE_ID.test(id)||seen.has(r.asset_key))throw Error('Invalid or duplicate audit identity');
+    if(extra.length||!SAFE_HOST.test(host)||!SAFE_ID.test(id)||!safeScopedPath(r.source_path,host)||seen.has(r.asset_key))throw Error('Invalid or duplicate audit identity');
     seen.add(r.asset_key);
     if(!Number.isSafeInteger(r.created_us)||r.created_us<946684800000000||r.created_us>Date.now()*1000+86400000000)throw Error('Invalid audit timestamp');
    }
@@ -322,7 +321,7 @@ async function handler(req,env){
   return reply({years:results.filter(r=>r.year).map(r=>r.year),counts:results.filter(r=>r.year).map(r=>({year:r.year,count:r.count})),unknown:results.filter(r=>!r.year).reduce((n,r)=>n+r.count,0)});
  }
  if(route==='/api/stats'){
-  const {results}=await env.DB.prepare('SELECT status,COUNT(*) AS count,SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS previews FROM assets GROUP BY status').all();
+  const {results}=await env.DB.prepare("SELECT status,CASE WHEN filespace='archivelucid.dc-thomson' THEN 'archive' ELSE 'active' END AS source,COUNT(*) AS count,SUM(CASE WHEN thumbnail_key IS NOT NULL THEN 1 ELSE 0 END) AS previews FROM assets GROUP BY status,source").all();
   return reply({results});
  }
  if(route==='/api/directory'){
@@ -345,7 +344,7 @@ async function handler(req,env){
  }
  if(route==='/api/collections'){
   let query;try{query=assetQuery(u);if(!query.kind||query.direct)throw Error('Expected collection')}catch(e){return reply({error:e.message},400)}
-  const {results}=await env.DB.prepare('SELECT a.path,a.asset_key,a.brand,a.thumbnail_key'+ASSET_FROM+query.where+' ORDER BY a.path,a.asset_key').bind(...query.args).all();
+  const {results}=await env.DB.prepare('SELECT a.path,a.asset_key,a.brand,a.filespace,a.thumbnail_key'+ASSET_FROM+query.where+' ORDER BY a.path,a.asset_key').bind(...query.args).all();
   return reply(groupedCollection(results,query));
  }
  if(route==='/api/assets'){

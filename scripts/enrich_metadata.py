@@ -39,9 +39,12 @@ def matches(s, pattern):
 def row_metadata(raw, rules):
     path = "/" + raw["Full Path"].strip("/")
     parts = path.strip("/").split("/")
-    if raw["Type"] != "file" or len(parts)<3 or parts[:2] not in (["Energy","Energy Voice"],["Energy","EFWD"]) or not matches(parts[-1],r"\.(mp4|mov)$"):
+    if raw["Type"] != "file" or not matches(parts[-1],r"\.(mp4|mov)$"):
         return None
     link = urlsplit(raw["Link"])
+    from media_scope import ROOTS, ARCHIVE
+    if link.hostname not in ROOTS or not path.startswith(ROOTS[link.hostname]):return None
+    if link.hostname==ARCHIVE:parts=["Energy"]+parts
     linkparts = link.path.split("/")
     if link.scheme!="lucid" or not link.hostname or len(linkparts)<4 or not re.fullmatch(r"\d+:\d+",linkparts[2]) or unquote(linkparts[-1])!=parts[-1]:
         raise ValueError("Invalid LucidLink identity: "+path)
@@ -52,7 +55,7 @@ def row_metadata(raw, rules):
     series=SERIES.get(group,group if group in GENERIC_GROUPS else "")
     project_parts=folders[:2] if group in GENERIC_GROUPS and len(folders)>1 else folders[:1]
     prefix="/".join(parts[1:2]+project_parts)
-    rule=next((rules["/".join(parts[1:1+n])] for n in range(len(folders)+1,1,-1) if "/".join(parts[1:1+n]) in rules), {})
+    rule=next((rules["/".join(parts[1:1+n])] for n in range(len(folders)+1,1,-1) if "/".join(parts[1:1+n]) in rules), {}) if link.hostname!=ARCHIVE else {}
     project=rule.get("project",clean_label(project_parts[-1]) if project_parts else "")
     if group=="E-FWD Westminister 202": project="E-FWD Westminster"
     if group=="ONS2026": project="ONS 2026"

@@ -17,7 +17,7 @@ function bytes(n){if(n==null)return 'Unknown size';return n>=1e9?(n/1e9).toFixed
 async function copy(value){try{await navigator.clipboard.writeText(value);$('notice').textContent='LucidLink link copied.'}catch{$('notice').textContent='Copy unavailable; use Open file.'}}
 function splitTags(s){return (s||'').split(';').map(x=>x.trim()).filter(Boolean)}
 function linkWithFilters(p, f, preserveSearch=false){
- for(const k of ['brand','status','content','hide_aux','added_year','added_month','sort'])if(f[k]&&!(k==='hide_aux'&&f[k]==='0')&&!(k==='sort'&&f[k]==='name'))p.set(k,f[k]);
+ for(const k of ['brand','source','status','content','hide_aux','added_year','added_month','sort'])if(f[k]&&!(k==='hide_aux'&&f[k]==='0')&&!(k==='sort'&&f[k]==='name'))p.set(k,f[k]);
  if(preserveSearch&&f.q)p.set('q',f.q);
  return '#'+p.toString();
 }
@@ -56,8 +56,9 @@ function tagList(a){
  if(!splitTags(a.companies).some(c=>c.toLowerCase()===(a.project||'').toLowerCase()))add(a.project,'project-tag','project');
  add(a.content_type,'content-tag','content');return tags;
 }
+function storageLabel(a){return a.filespace==='archivelucid.dc-thomson'?'Archive':'Active'}
 function details(a){
- const fields=[['Original filename',a.filename],['LucidLink file ID',a.file_id],['Folder path',a.path],['Filmed by (confirmed)',a.filmed_by],['Date filmed (confirmed)',a.date_filmed],['Uploaded by (confirmed)',a.uploaded_by],['Date added to LucidLink (confirmed)',a.date_added],['Date added to LucidLink (audit creation)',a.audit_date_added],['Company associations',a.companies],['People filmed (reviewed)',a.people_filmed],['Named video candidates (unverified)',a.candidate_people],['Project people (unverified)',a.project_people],['Project',a.project],['Series',a.series],['Videographer (folder inferred)',a.videographer],['Location (folder inferred)',a.location],['Recording date (filename inferred)',a.recording_date],['Content type',a.content_type],['Production stage',a.production_stage],['Keywords',a.keywords],['Metadata review',a.review_status==='verified'?'Verified':a.review_status==='needs_review'?'Needs review':a.review_status?'Automatic':'Not enriched'],['Evidence',a.evidence]];
+ const fields=[['Original filename',a.filename],['LucidLink file ID',a.file_id],['Storage location',storageLabel(a)],['Filespace',a.filespace],['Folder path',a.path],['Filmed by (confirmed)',a.filmed_by],['Date filmed (confirmed)',a.date_filmed],['Uploaded by (confirmed)',a.uploaded_by],['Date added to LucidLink (confirmed)',a.date_added],[storageLabel(a)==='Archive'?'Archive creation date (audit)':'Date added to LucidLink (audit creation)',a.audit_date_added],['Company associations',a.companies],['People filmed (reviewed)',a.people_filmed],['Named video candidates (unverified)',a.candidate_people],['Project people (unverified)',a.project_people],['Project',a.project],['Series',a.series],['Videographer (folder inferred)',a.videographer],['Location (folder inferred)',a.location],['Recording date (filename inferred)',a.recording_date],['Content type',a.content_type],['Production stage',a.production_stage],['Keywords',a.keywords],['Metadata review',a.review_status==='verified'?'Verified':a.review_status==='needs_review'?'Needs review':a.review_status?'Automatic':'Not enriched'],['Evidence',a.evidence]];
  const d=el('details','asset-details'),summary=el('summary',null,'File details');
  const list=el('dl');
  for(const [label,value] of fields)if(value){list.append(el('dt',null,label),el('dd',null,value))}
@@ -83,7 +84,7 @@ function assetStatus(a){return a.status==='created'?(a.thumbnail_url?'Ready':'Aw
 function card(a){
  const article=el('article','asset');article.dataset.assetKey=a.asset_key;
  const body=el('div','body'),meta=el('div','meta');
- meta.append(el('span',a.brand==='E-FWD'?'brand-tag efwd':'brand-tag',a.brand),el('span',null,assetStatus(a)));
+ meta.append(el('span',a.brand==='E-FWD'?'brand-tag efwd':'brand-tag',a.brand),el('span',null,storageLabel(a)+' · '+assetStatus(a)));
  const name=el('h2',null,a.display_name||a.filename);
  const info=el('div','meta');info.append(el('span',null,'Added: '+dateLabel(a.effective_date_added)),el('span',null,bytes(a.size_bytes)));
  body.append(meta,name,tagList(a),info,details(a),assetControls(a),assetActions(a));article.append(assetPreview(a),body);return article;
@@ -96,7 +97,7 @@ function listTable(rows){
  for(const a of rows){
   const row=el('tr','asset-row');row.dataset.assetKey=a.asset_key;
   const td=(...children)=>{const t=el('td');t.append(...children);return t};
-  const identity=el('div','table-identity'),desc=el('div','table-name');desc.append(el('strong',null,a.display_name||a.filename),el('span',a.brand==='E-FWD'?'brand-tag efwd':'brand-tag',a.brand),el('span','subtle',assetStatus(a)));identity.append(assetPreview(a),desc);
+  const identity=el('div','table-identity'),desc=el('div','table-name');desc.append(el('strong',null,a.display_name||a.filename),el('span',a.brand==='E-FWD'?'brand-tag efwd':'brand-tag',a.brand),el('span','subtle',storageLabel(a)+' · '+assetStatus(a)));identity.append(assetPreview(a),desc);
   row.append(td(identity),td(tagList(a)),td(el('span',null,dateLabel(a.effective_date_added))),td(el('span',null,duration(a.duration_seconds))),td(el('span',null,bytes(a.size_bytes))),td(assetActions(a),assetControls(a),details(a)));body.append(row);
  }
  table.append(head,body);wrap.append(table);return wrap;
@@ -105,10 +106,10 @@ function setLayout(next){layout=next==='list'?'list':'gallery';remember('mam-lay
 function drawAssets(){const grid=$('grid');grid.classList.toggle('list-mode',layout==='list');grid.replaceChildren(...(visibleAssets.length?(layout==='list'?[listTable(visibleAssets)]:visibleAssets.map(card)):[el('div','empty','No matching assets. Change your filters.')]));selectionChanged()}
 $('gallery-view').addEventListener('click',()=>setLayout('gallery'));$('list-view').addEventListener('click',()=>setLayout('list'));
 $('gallery-view').setAttribute('aria-pressed',String(layout==='gallery'));$('list-view').setAttribute('aria-pressed',String(layout==='list'));
-async function stats(){try{const r=await fetch('/api/stats');if(!r.ok)throw Error();const {results}=await r.json();const count=results.reduce((n,a)=>n+a.count,0),previews=results.reduce((n,a)=>n+(a.previews||0),0);const value=fmt.format(count)+' indexed videos · '+fmt.format(previews)+' previews available';$('summary').textContent=value;$('home-summary').textContent=value}catch{$('summary').textContent='Catalogue not available';$('home-summary').textContent='Catalogue not available'}}
-function filters(){return {q:$('q').value,brand:$('brand').value,status:$('status').value,content:$('content').value,hide_aux:$('hide_aux').checked?'1':'0',added_year:$('added_year').value,added_month:$('added_month').value,sort:$('sort').value}}
+async function stats(){try{const r=await fetch('/api/stats');if(!r.ok)throw Error();const {results}=await r.json();const count=results.reduce((n,a)=>n+a.count,0),previews=results.reduce((n,a)=>n+(a.previews||0),0);const archive=results.filter(a=>a.source==='archive').reduce((n,a)=>n+a.count,0);const value=fmt.format(count)+' indexed videos · '+fmt.format(count-archive)+' active · '+fmt.format(archive)+' archive · '+fmt.format(previews)+' previews';$('summary').textContent=value;$('home-summary').textContent=value}catch{$('summary').textContent='Catalogue not available';$('home-summary').textContent='Catalogue not available'}}
+function filters(){return {q:$('q').value,brand:$('brand').value,source:$('source').value,status:$('status').value,content:$('content').value,hide_aux:$('hide_aux').checked?'1':'0',added_year:$('added_year').value,added_month:$('added_month').value,sort:$('sort').value}}
 function selectValue(id,value){const select=$(id);if(value&&id==='added_year'&&(/^\d{4}$/.test(value)||value==='unknown')&&![...select.options].some(o=>o.value===value)){const o=el('option',null,value);o.value=value;select.append(o)}select.value=value;if(select.selectedIndex<0)select.selectedIndex=0}
-function setFilters(f){for(const id of ['q','brand','status','content','added_year','added_month','sort']){if(id==='q')$(id).value=f[id]||'';else selectValue(id,f[id]||({status:'created',sort:'name'}[id]||''))}$('hide_aux').checked=f.hide_aux==='1';updateMonth()}
+function setFilters(f){for(const id of ['q','brand','source','status','content','added_year','added_month','sort']){if(id==='q')$(id).value=f[id]||'';else selectValue(id,f[id]||({status:'created',sort:'name'}[id]||''))}$('hide_aux').checked=f.hide_aux==='1';updateMonth()}
 function updateMonth(){for(const [year,month] of [['added_year','added_month'],['home-year','home-month']]){const enabled=/^\d{4}$/.test($(year).value);$(month).disabled=!enabled;if(!enabled)$(month).value=''}}
 for(let i=1;i<=12;i++){for(const id of ['added_month','home-month']){const o=el('option',null,new Intl.DateTimeFormat('en-GB',{month:'long',timeZone:'UTC'}).format(new Date(Date.UTC(2000,i-1,1))));o.value=String(i).padStart(2,'0');$(id).append(o)}}
 for(const id of ['added_year','home-year'])$(id).addEventListener('change',updateMonth);
@@ -131,11 +132,11 @@ async function addedYears(){
   if(!target.children.length)target.append(el('p','subtle','No upload dates in the catalogue yet.'));
  }catch{$('home-years').textContent='Available years could not be loaded.'}
 }
-$('home-search').addEventListener('submit',e=>{e.preventDefault();const p=new URLSearchParams({view:'assets',status:'created'});for(const [id,key] of [['home-q','q'],['home-brand','brand'],['home-year','added_year'],['home-month','added_month']])if($(id).value)p.set(key,$(id).value);location.hash=p.toString()});
+$('home-search').addEventListener('submit',e=>{e.preventDefault();const p=new URLSearchParams({view:'assets',status:'created'});for(const [id,key] of [['home-q','q'],['home-brand','brand'],['home-source','source'],['home-year','added_year'],['home-month','added_month']])if($(id).value)p.set(key,$(id).value);location.hash=p.toString()});
 function routeChanged(){
  clearTimeout(timer);route=readRoute();page=1;selection.clear();
  const p=new URLSearchParams(location.hash.slice(1));
- if(route&&!route.storage)setFilters({q:p.get('q')||'',brand:p.get('brand')||'',status:p.get('status')||(route.assets?'created':'all'),content:p.get('content')||'',hide_aux:p.get('hide_aux')||'0',added_year:p.get('added_year')||'',added_month:p.get('added_month')||'',sort:p.get('sort')||'name'});
+ if(route&&!route.storage)setFilters({q:p.get('q')||'',brand:p.get('brand')||'',source:p.get('source')||'',status:p.get('status')||(route.assets?'created':'all'),content:p.get('content')||'',hide_aux:p.get('hide_aux')||'0',added_year:p.get('added_year')||'',added_month:p.get('added_month')||'',sort:p.get('sort')||'name'});
  load();window.scrollTo(0,0);
 }
 function persistFilters(){
@@ -150,7 +151,7 @@ async function loadHome(active){
   for(const group of data.projects){const link=el('a','home-project');link.href='#'+new URLSearchParams({collection:'project',name:group.label,status:'created',sort:'added_desc'});
    const thumb=folderPreview(group.thumbnail_url),label=el('h3',null,group.label);link.append(thumb,label,el('span','subtle','Last known upload: '+dateLabel(group.last_added)));target.append(link)}
   if(!data.projects.length)target.append(el('p','subtle','No eligible project footage with known upload dates yet.'));
-  else $('home-date-caption').textContent='Based on known LucidLink upload dates, not file modification dates.';
+  else $('home-date-caption').textContent='Based on known original LucidLink upload dates; archive transfer dates are excluded.';
  }catch(e){if(e.name!=='AbortError'&&active===controller){target.textContent='Recent projects could not be loaded. ';const retry=el('button','plain-button','Retry');retry.addEventListener('click',()=>load());target.append(retry)}}
 }
 const directoryTitles={company:'Companies',project:'Projects & events',person:'People — reviewed',candidate:'People — named video candidates',project_person:'People — unverified project associations'};
@@ -170,7 +171,7 @@ function renderNavigation(){
   $('heading').textContent=directoryTitles[route.directory];$('intro-text').textContent=route.directory==='person'?'People confirmed in reviewed footage.':route.directory==='candidate'||route.directory==='project_person'?'Unverified names; not proof of appearance in individual clips.':'Choose a collection to browse its filming projects and files.';
  }else{
   $('heading').textContent=route.assets?'All footage':(route.folder?route.folder.split('/').at(-1):route.name);
-  $('intro-text').textContent=route.assets?'Search Energy Voice and E-FWD footage, then open the original in LucidLink.':(collectionTypes[route.kind]+' · '+(route.folder?route.name+' · '+route.folder: 'Browse related filming projects and files.'));
+  $('intro-text').textContent=route.assets?'Search active and archived Energy footage, then open the original in LucidLink.':(collectionTypes[route.kind]+' · '+(route.folder?route.name+' · '+route.folder: 'Browse related filming projects and files.'));
  }
  if(!route||route.assets)return;
  function crumb(label,href){const a=el('a',null,label);a.href=href;crumbs.append(a)}
@@ -181,7 +182,7 @@ function renderNavigation(){
  crumb(route.name,collectionHref(route.kind,route.name));
  if(route.folder){
   const parts=route.folder.split('/');
-  for(let i=3;i<parts.length;i++){
+  for(let i=parts[1]==='Energy'?3:2;i<parts.length;i++){
    if(i===3&&parts[i].toLowerCase().replace(/\s/g,'')===route.name.toLowerCase().replace(/\s/g,''))continue;
    sep();const path=parts.slice(0,i+1).join('/');
    if(i===parts.length-1)crumbs.append(el('span','crumb-current',parts[i]));
@@ -198,7 +199,7 @@ function folderCard(group){
  const a=el('a','folder-card');a.href=route.directory?collectionHref(route.directory,group.label):collectionHref(route.kind,route.name,group.path);
  const thumb=folderPreview(group.thumbnail_url);
  const body=el('div','folder-body'),label=el('h3',null,group.label);
- const info=el('div','folder-meta',(group.brand?group.brand+' · ':'')+fmt.format(group.count)+' '+(group.count===1?'file':'files'));
+ const info=el('div','folder-meta',(group.brand?group.brand+' · '+storageLabel(group)+' · ':'')+fmt.format(group.count)+' '+(group.count===1?'file':'files'));
  body.append(label,info);if(group.path){const path=el('div','folder-path',group.path);path.title=group.path;body.append(path)}a.append(thumb,body);return a;
 }
 async function load(){
@@ -257,7 +258,7 @@ async function load(){
  }catch(e){if(e.name!=='AbortError'&&active===controller){$('notice').textContent=e.message;$('grid').replaceChildren(el('div','empty','Check the database configuration and try again.'))}}
 }
 $('q').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{page=1;selection.clear();persistFilters();load()},300)});
-for(const id of ['brand','status','content','hide_aux','added_year','added_month','sort'])$(id).addEventListener('change',()=>{clearTimeout(timer);page=1;selection.clear();persistFilters();load()});
+for(const id of ['brand','source','status','content','hide_aux','added_year','added_month','sort'])$(id).addEventListener('change',()=>{clearTimeout(timer);page=1;selection.clear();persistFilters();load()});
 $('clear-filters').addEventListener('click',()=>{setFilters({status:route?.assets?'created':'all'});persistFilters();page=1;selection.clear();load()});
 $('prev').addEventListener('click',()=>{page--;load()});$('next').addEventListener('click',()=>{page++;load()});
 window.addEventListener('hashchange',routeChanged);
@@ -355,7 +356,9 @@ function metric(label,value,sub){const box=el('div','storage-metric');box.append
 function renderStorage(data){
  const panel=$('storage-panel');panel.hidden=false;panel.replaceChildren();
  const s=data.snapshot,hero=el('div','storage-hero'),metrics=el('div','storage-metrics');
- metrics.append(metric('Energy allocation','4.50 TB','Operational target 3.60 TB'),metric('Indexed video catalogue',storageSize(data.indexed.bytes),fmt.format(data.indexed.files)+' indexed videos · recorded sizes (not total storage)'));
+ metrics.append(metric('Energy allocation','4.50 TB','Operational target 3.60 TB'),metric('Active indexed videos',storageSize(data.indexed.bytes),fmt.format(data.indexed.files)+' videos · recorded sizes only'),metric('Archive indexed videos',storageSize(data.archive_indexed?.bytes||0),fmt.format(data.archive_indexed?.files||0)+' videos · not total archive usage or active allocation'));
+ const arch=data.archive_snapshot;
+ metrics.append(metric('Measured archive usage',arch?storageSize(arch.bytes):'Not scanned',arch?(arch.complete&&!arch.stale?'':'Incomplete or stale · ')+fmt.format(arch.files)+' files · Energy Voice / EFWD only':'Run archive storage inventory separately'));
  if(!s){
   metrics.append(metric('Measured Energy usage','Not scanned','Full Energy folder inventory required'));
   hero.append(metrics,el('p','storage-warning','Run scripts/scan_storage.py on the mounted Energy folder and upload its aggregate snapshot. Until then total usage and archive eligibility are unknown.'));
@@ -370,6 +373,7 @@ function renderStorage(data){
  if(!reliable)hero.append(el('p','storage-warning','Snapshot incomplete or older than 48 hours. Errors: '+s.errors+'; skipped links: '+s.skipped_links+'; special files: '+s.skipped_special+'. Archive eligibility suspended.'));
  if(reliable&&percent>=80)hero.append(el('p','storage-warning','Operational target reached. Folders eligible for review are listed below; no files are moved automatically.'));
  panel.append(hero);
+ if(arch){const section=el('div','storage-top');section.append(el('h2',null,'Archive folder breakdown'),el('p','storage-caption','Archive snapshot: '+new Date(arch.finished_at).toLocaleString('en-GB')+' · separate from active allocation.'));for(const g of arch.groups){const line=el('div','storage-row');line.append(el('span',null,g.path),el('strong',null,storageSize(g.bytes)));section.append(line)}panel.append(section)}
  const tops=new Map();for(const g of s.groups){const k=g.path.split('/')[2]||'(Energy root)';tops.set(k,(tops.get(k)||0)+g.bytes)}
  const top=el('div','storage-top');top.append(el('h2',null,'Energy folder breakdown'));
  for(const [name,val] of [...tops].sort((a,b)=>b[1]-a[1])){const row=el('div','storage-row');row.append(el('span',null,name),el('strong',null,storageSize(val)));top.append(row)}
@@ -412,7 +416,7 @@ function openRecord(title,description,endpoint,identity,fields){
 function openProvenance(a){
  openRecord('Production information','Enter only confirmed attribution and dates. Folder and filename suggestions remain separate. Neither creation time nor uploader is inferred from filesystem timestamps.','/api/edit-provenance',{asset_key:a.asset_key,source_path:a.path,expected_revision:a.provenance_revision??null},[
  {key:'filmed_by',label:'Filmed by (confirmed)',value:a.filmed_by},{key:'date_filmed',label:'Date filmed',type:'date',value:a.date_filmed},
- {key:'uploaded_by',label:'Uploaded by (confirmed)',value:a.uploaded_by},{key:'date_added',label:'Date added to LucidLink',type:'date',value:a.date_added}]);
+ {key:'uploaded_by',label:'Uploaded by (confirmed)',value:a.uploaded_by},{key:'date_added',label:'Original date added to LucidLink (confirmed)',type:'date',value:a.date_added}]);
 }
 function openArchiveReview(g){
  const r=g.review||{};

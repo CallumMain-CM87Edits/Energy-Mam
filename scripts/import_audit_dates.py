@@ -6,12 +6,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from import_manifest import send
 
-ROOTS=("/Energy/Energy Voice/","/Energy/EFWD/")
+from media_scope import roots, ACTIVE, ARCHIVE
 ID=re.compile(r"\d{1,20}:\d{1,20}")
 HOST=re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,127}")
 SUPPORTED_SCHEMAS={"1.0","1.1","1.2"}
 
 def collect(paths, filespace):
+    scope=roots(filespace)
     files=set()
     for path in paths:
         p=path.expanduser()
@@ -50,7 +51,7 @@ def collect(paths, filespace):
                     reason=str(e) if isinstance(e,ValueError) else "Invalid structure"
                     raise ValueError(f"Invalid audit record at {p.name}:{n} ({reason}); no upload performed") from None
                 counts["events"]+=1;counts[action]+=1;counts["schema:"+version]+=1
-                if action!="FileCreate" or not path.startswith(ROOTS) or not path.lower().endswith((".mp4",".mov")):continue
+                if action!="FileCreate" or not path.startswith(scope) or not path.lower().endswith((".mp4",".mov")):continue
                 if not ID.fullmatch(fid) or len(path)>4096 or any(x in path for x in ("//","\x00","\r","\n")) or any(x in (".","..") for x in path.split("/")):raise ValueError("Invalid scoped media identity/path")
                 counts["video_creates"]+=1
                 key=filespace+"/"+fid
@@ -62,7 +63,7 @@ def collect(paths, filespace):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("logs",type=Path,nargs="+")
-    p.add_argument("--filespace",default="av.dc-thomson")
+    p.add_argument("--filespace",default=ACTIVE,choices=[ACTIVE,ARCHIVE])
     p.add_argument("--url")
     p.add_argument("--upload",action="store_true",help="Without this flag performs a local dry run only")
     a=p.parse_args()

@@ -1,40 +1,78 @@
-# Energy Media Library V1.5
+# Energy Media Library V1.6 — LucidLink Classic archive
 
-V1.5 is a presentation and discovery update to the existing Energy MAM, not a new database or catalogue. It follows the shared Energy Hub design standard in docs/ENERGY-HUB-DESIGN-STANDARD.md. The original files stay in LucidLink.
+## Scope and safety
 
-## Deploy over V1.4 / V1.4.1
+- Active filespace: av.dc-thomson mounted at /Volumes/av. Existing roots /Energy/Energy Voice and /Energy/EFWD are unchanged.
+- Archive filespace: archivelucid.dc-thomson mounted at /Volumes/archivelucid. Only /Energy Voice and /EFWD are included. AWS, FROM AWS, TSHA, PSP, Twa Teams and hidden system/audit folders are not traversed for footage. WNE active storage remains counted; WNE media indexing is not expanded here.
+- Both filespaces share one catalogue, but identity is filespace + Classic file ID. Same numeric IDs or filenames across filespaces never merge or overwrite. No automatic cross-filespace identity mapping, deletion, movement or original upload.
+- Open file uses the verified link without reveal; Open folder adds reveal=true. A folder link does not grant access.
+- Archive catalogue and thumbnails are visible to the same MAM users as active content; confirm all these users are authorised for archive metadata and previews **before upload**. MAM access does not inherit Lucid ACLs. Keep local exports out of GitHub, and retain private R2.
+- Original upload date and archived-file creation date are different. Archive audit dates are displayed in File details, not used as original date/year-of-review until a date is manually confirmed. No inference from filesystem timestamps or filenames.
 
-1. Keep a copy of your current GitHub commit as a rollback point.
-2. Extract this ZIP. Copy the contents into the existing repository root (do not create a nested V1.5 directory). Replace matching source files. Keep your existing live wrangler.toml, D1 and R2 bindings, and Cloudflare secrets. The included wrangler.toml.example is only a reference.
-3. Commit and push through the existing GitHub-to-Cloudflare deployment. No new SQL migrations are required if V1.4 is working and migration 004 is already applied. Do not rerun an import simply for V1.5.
-4. Visit https://energy-mam-v1.callun-main.workers.dev, sign in normally, and hard refresh (Mac: Cmd+Shift+R).
-5. Run the acceptance checks below. Roll back to your previous working deployment if necessary. No schema changes are introduced by V1.5.
+## 1. Deploy
 
-## What's changed
+1. Record previous deployment for rollback.
+2. Cloudflare D1 > energy-mam-v1 > Console: execute migrations/005_archive_storage.sql (one additive CREATE TABLE IF NOT EXISTS; leaves active data untouched). Previous migrations through 004 must already be installed.
+3. Overlay this full ZIP at the existing private GitHub repository root. Preserve deployed wrangler.toml, DB and R2 bindings and both secrets. Do not replace with wrangler.toml.example.
+4. Commit/deploy. Hard refresh. Confirm search, projects, Storage & archive and the new Storage location filter. Archive will be empty until the import runs.
+5. Rollback: redeploy the prior source; the new table is harmless and can be retained. If archive data has already been imported, older frontend versions do not separate it; avoid rollback after ingest unless the catalogue has been backed up or archive access is otherwise controlled.
 
-- Search-first home with brand/year/month filters, real recently added projects and a year-in-review directory. Recent projects are ordered by the latest known added-to-Lucid date on eligible clips in each project, never guessed from filenames or modification times. Projects without dates remain findable in the catalogue.
-- Shared Energy branding and navigation to the Booking System and Editorial Hub. The links match the supplied project source; their live deployment was not checked.
-- Gallery and compact list views; name, date, duration and size sorting. Layout and colour-theme preference are saved locally in the browser.
-- Company/person/event tags and project folders, with the selected date filters carried through drill-downs. Original filename, stable ID and path remain available in File details.
-- Existing metadata editing, tag removal, bulk selection, open file/folder, copy links, storage and archive workflow remain in place.
-- Local Classic audit date importer recognises 1.0, 1.1 and 1.2. No raw audit files are uploaded by the browser or contained in the release.
-- The package includes the existing project-brand SVG and locally hosted Barlow Condensed bold with its licence. Figtree is specified as the preferred UI font but is not bundled because no local font was available: system sans-serif is used where Figtree is not installed.
+## 2. Obtain archive crawl (local only)
 
-## Acceptance checks after deployment
+Use the same LucidLink Classic crawl / Link Upgrader workflow that produced your original file-structure-report.csv, but target the archive filespace. Export its CSV to ~/Downloads/archive-file-structure-report.csv. Required CSV columns are exactly Type, Full Path, Link. Full Path is relative to the filespace root (leading slash), not /Volumes/archivelucid. Link must include the actual Classic ID and host archivelucid.dc-thomson. Folder reveal links ending ?reveal=true are supported and stripped for Open file. Never generate fake file IDs from filenames or inode numbers. The script ignores rows outside the two approved roots and rejects mismatched host or duplicate scoped IDs. A mixed/partial CSV may miss footage, so verify coverage.
 
-- Confirm default Home opens and shows real recent projects and known years; search a known company, e.g. 3T.
-- Choose a year and month; open ADIPEC 2026 and a project folder; check that the date filter remains applied.
-- Switch between Gallery and List; sort by date added and size; check older or unknown-date results.
-- Open file and Open folder on a known asset in an authorised LucidLink session; copy its link.
-- On a safe test asset, confirm editing, tag removal and bulk selection are still available. Only save intended changes.
-- Check storage totals and the 4.5 TB allocation; compare with V1.4 values.
-- Switch light/dark, refresh, and check a narrow browser window.
-- Check both sibling hub links. Authentication remains independent and unchanged.
+From the extracted update root:
 
-## Verification and limitations
+```sh
+uv run --no-project --python 3.12 python scripts/lucid_thumbnail_indexer.py ~/Downloads/archive-file-structure-report.csv /Volumes/archivelucid --filespace archivelucid.dc-thomson --list-only
+```
 
-Local Worker/database tests exercise the new read-only homepage, year counts, date/sort behaviour and existing metadata/import/collection/storage functions. Python audit and storage tests include schema 1.1. JavaScript syntax and static HTML references checked. An optional browser smoke test is included at tests/browser-smoke.mjs (requires Playwright and its Chromium browser; optional CHROMIUM_PATH points to a custom browser). Browser execution was blocked in the build environment by an unavailable Chromium executable. Full visual and click-through testing remains the deployment acceptance step. No live Worker or real catalogue was accessed or changed during build.
+This reads CSV only (no decoding/upload). Check the candidate count. Start with 25 attempts on archived video to assess cache/bandwidth and performance:
 
-## Roadmap
+```sh
+uv run --no-project --python 3.12 --with imageio-ffmpeg python scripts/lucid_thumbnail_indexer.py ~/Downloads/archive-file-structure-report.csv /Volumes/archivelucid --filespace archivelucid.dc-thomson --limit 25
+```
 
-V2: automated weekday 09:30 UK-time sync, incremental audits/thumbnails, weekly reconciliation and missed-run recovery. See docs/V2-AUTOMATION-PLAN.md. V3: AI enrichment, separate from this release. Old setup, audit import, and schema instructions are retained in docs/. Stock footage remains parked.
+If you have an approved existing FFmpeg executable, use --ffmpeg /path/to/ffmpeg instead of --with imageio-ffmpeg. No admin required for the uv workflow. Archive thumbnails and state default to ~/Downloads/Energy_Archive_Thumbnails_v1 (separate from active). Only video MOV/MP4 longer than 15 seconds receives a JPEG; shorts/failures remain catalogue records. The process reads original footage through LucidLink, which can consume network traffic/cache. It does not read audio for transcription or upload originals. Avoid peak hours if throughput suffers. To finish, rerun the command without --limit 25; identical fingerprints skip decoding. Inaccessible files are recorded as failed; review before import. The manifest is local and includes earlier processed records.
+
+## 3. Import to existing Worker
+
+```sh
+uv run --no-project --python 3.12 python scripts/import_manifest.py ~/Downloads/Energy_Archive_Thumbnails_v1 --dry-run
+uv run --no-project --python 3.12 python scripts/import_manifest.py ~/Downloads/Energy_Archive_Thumbnails_v1 --url https://energy-mam-v1.callun-main.workers.dev
+```
+
+Confirm destination, type YES and enter existing IMPORT_TOKEN privately. Upload uses the same private R2 and D1; it sends only metadata / JPEGs. Start with the pilot manifest and check Archive filter, Open file, Open folder, size, durations and an existing active project. Then finish processing, rerun import. Identical previews are skipped and active IDs are unchanged.
+
+## 4. Enrich archive metadata
+
+```sh
+uv run --no-project --python 3.12 python scripts/enrich_metadata.py ~/Downloads/archive-file-structure-report.csv --output ~/Downloads/archive-metadata-review.csv
+uv run --no-project --python 3.12 python scripts/import_metadata.py ~/Downloads/archive-metadata-review.csv --dry-run
+uv run --no-project --python 3.12 python scripts/import_metadata.py ~/Downloads/archive-metadata-review.csv --url https://energy-mam-v1.callun-main.workers.dev
+```
+
+Check the review CSV before import; preserve stable identity and exact source path. Existing active project-prefix curated rules are not automatically applied to archive paths, although generic folder-based inference works and matching tags appear together in directories. Correct company or person labels manually as needed. Import after catalogue records exist; verified rows protected.
+
+## 5. Archive storage (separate)
+
+```sh
+uv run --no-project --python 3.12 python scripts/scan_archive_storage.py /Volumes/archivelucid --output ~/Downloads/archive-storage-snapshot.json
+uv run --no-project --python 3.12 python scripts/scan_archive_storage.py /Volumes/archivelucid --output ~/Downloads/archive-storage-snapshot.json --url https://energy-mam-v1.callun-main.workers.dev --upload
+```
+
+Stat-only, all regular file types in the two approved archive roots, no media decoding. Second command reruns local scan and sends aggregate totals only. This is logical size, not billing or total archive account capacity. Partial/stale snapshots flagged; no quota assumed for archive. Active 4.5 TB allocation and archive-candidate conditions unchanged.
+
+## 6. Optional archive audit import
+
+Only with authorised access to completed archive audit logs. Dry-run first:
+
+```sh
+uv run --no-project --python 3.12 python scripts/import_audit_dates.py /Volumes/archivelucid/.lucid_audit --filespace archivelucid.dc-thomson
+```
+
+Then repeat with --url https://energy-mam-v1.callun-main.workers.dev --upload. No raw logs, employee identities, read events or file contents are sent. Archive creation events are not presumed to match original active creation dates.
+
+## Testing and roadmap
+
+Local Worker tests use SQLite and synthetic private R2 mock; Python tests check scope, identity, audit and stat-only inventory. Live Cloudflare and actual Mac archive mount not accessed; browser smoke test remains optional and not verified here. Initial 25-item pilot is the acceptance step. V1.7 AI enrichment pilot on approved established metadata/thumbnails, V2 weekday 09:30 active/archive automation, V3 deeper AI. No AI, scheduling or asset transfer performed in V1.6.

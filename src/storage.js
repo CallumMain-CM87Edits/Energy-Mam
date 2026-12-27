@@ -1,5 +1,6 @@
+import {ARCHIVE,safeScopedPath} from './scope.js';
 // V1.3 storage and production provenance. Read-only with respect to LucidLink.
-export const storageWrites=new Set(['/api/import-storage','/api/edit-provenance','/api/edit-archive-review']);
+export const storageWrites=new Set(['/api/import-storage','/api/import-archive-storage','/api/edit-provenance','/api/edit-archive-review']);
 const LIMIT=4_500_000_000_000, TARGET=3_600_000_000_000, DAY=86400000;
 const GROUPS=new Set(['daily edit','conferences','reporter videos','evol','evol live','evol  riverside','in focus','efwd events','mega moment','editorial interviews','fwd thinking','breaking news','studio records','stock images of ev team']);
 const LIFE=new Set(['unclassified','active','awaiting_approval','completed','keep_active','archive_approved','archived','cold']);
@@ -60,6 +61,23 @@ async function jsonBody(req,max){
  return JSON.parse(text);
 }
 export async function handleStorage(req,env,route,reply){
+ if(route==='/api/import-archive-storage'){
+  let s;try{
+   const raw=await jsonBody(req,8000);
+   if(!raw||raw.filespace!==ARCHIVE||!validStamp(raw.started_at)||!validStamp(raw.finished_at)||raw.started_at>raw.finished_at||Date.parse(raw.finished_at)>Date.now()+300000||!Array.isArray(raw.groups)||raw.groups.length!==2)throw Error('Invalid archive snapshot');
+   const paths=new Set(['/Energy Voice','/EFWD']);const groups=[];
+   for(const g of raw.groups){
+    if(!g||!paths.delete(g.path))throw Error('Invalid archive root');
+    const item={path:g.path};for(const k of ['files','bytes','errors','skipped_links','skipped_special']){if(!safeNum(g[k]))throw Error('Invalid archive total');item[k]=g[k]}
+    groups.push(item);
+   }
+   s={filespace:ARCHIVE,started_at:raw.started_at,finished_at:raw.finished_at,groups};
+   for(const k of ['files','bytes','errors','skipped_links','skipped_special']){s[k]=groups.reduce((n,g)=>n+g[k],0);if(!safeNum(s[k]))throw Error('Invalid aggregate')}
+   if(!s.files&&!s.errors)throw Error('Empty archive; verify mount');
+  }catch(e){return reply({error:e.message},400)}
+  const out=await env.DB.prepare('INSERT INTO archive_storage_snapshot(filespace,finished_at,payload_json) VALUES(?,?,?) ON CONFLICT(filespace) DO UPDATE SET finished_at=excluded.finished_at,payload_json=excluded.payload_json WHERE excluded.finished_at>archive_storage_snapshot.finished_at').bind(ARCHIVE,s.finished_at,JSON.stringify(s)).run();
+  return reply({applied:out.meta.changes===1,files:s.files,bytes:s.bytes});
+ }
  if(route==='/api/import-storage'){
   let s;try{s=cleanSnapshot(await jsonBody(req,500000))}catch(e){return reply({error:e.message},400)}
   const out=await env.DB.prepare("INSERT INTO storage_snapshot(scope,finished_at,payload_json) VALUES(?,?,?) ON CONFLICT(scope) DO UPDATE SET finished_at=excluded.finished_at,payload_json=excluded.payload_json WHERE excluded.finished_at>storage_snapshot.finished_at").bind(s.scope,s.finished_at,JSON.stringify(s)).run();
@@ -68,7 +86,7 @@ export async function handleStorage(req,env,route,reply){
  if(route==='/api/edit-provenance'){
   let p;try{
    p=await jsonBody(req,8000);
-   if(!p||!SAFE_KEY.test(p.asset_key)||!safePath(p.source_path)||!(p.expected_revision===null||string(p.expected_revision,100)))throw Error('Invalid asset or revision');
+   if(!p||!SAFE_KEY.test(p.asset_key)||!safeScopedPath(p.source_path,p.asset_key.split('/')[0])||!(p.expected_revision===null||string(p.expected_revision,100)))throw Error('Invalid asset or revision');
    for(const k of P_FIELDS)if(!string(p[k],k.startsWith('date_')?10:512)||(k.startsWith('date_')&&!validDate(p[k])))throw Error('Invalid '+k);
    if(P_FIELDS.filter(k=>k.startsWith('date_')).some(k=>p[k]&&Date.parse(p[k])>Date.now()))throw Error('Date cannot be in the future');
   }catch(e){return reply({error:e.message},400)}
@@ -95,17 +113,21 @@ export async function handleStorage(req,env,route,reply){
   return reply({updated:true});
  }
  if(route==='/api/storage'){
-  const [snap,indexed,reviews]=await Promise.all([
+  const [snap,indexed,reviews,archive_indexed,archiveSnap]=await Promise.all([
    env.DB.prepare("SELECT payload_json FROM storage_snapshot WHERE scope='/Energy'").first(),
-   env.DB.prepare("SELECT COUNT(*) AS files,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN size_bytes IS NULL THEN 1 ELSE 0 END) AS unknown_sizes FROM assets WHERE filespace!='demo.invalid'").first(),
-   env.DB.prepare("SELECT * FROM archive_review").all()
+   env.DB.prepare("SELECT COUNT(*) AS files,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN size_bytes IS NULL THEN 1 ELSE 0 END) AS unknown_sizes FROM assets WHERE filespace NOT IN ('demo.invalid','archivelucid.dc-thomson')").first(),
+   env.DB.prepare("SELECT * FROM archive_review").all(),
+   env.DB.prepare("SELECT COUNT(*) AS files,COALESCE(SUM(size_bytes),0) AS bytes,SUM(CASE WHEN size_bytes IS NULL THEN 1 ELSE 0 END) AS unknown_sizes FROM assets WHERE filespace=?").bind(ARCHIVE).first(),
+   env.DB.prepare("SELECT payload_json FROM archive_storage_snapshot WHERE filespace=?").bind(ARCHIVE).first()
   ]);
   const s=snap?JSON.parse(snap.payload_json):null;
-  if(!s)return reply({allocation:LIMIT,target:TARGET,indexed,snapshot:null});
+  const archive_snapshot=archiveSnap?JSON.parse(archiveSnap.payload_json):null;
+  if(archive_snapshot){archive_snapshot.complete=!(archive_snapshot.errors||archive_snapshot.skipped_links||archive_snapshot.skipped_special);archive_snapshot.stale=Date.now()-Date.parse(archive_snapshot.finished_at)>2*DAY;}
+  if(!s)return reply({allocation:LIMIT,target:TARGET,indexed,archive_indexed,archive_snapshot,snapshot:null});
   const byPath=new Map(reviews.results.map(x=>[x.project_path,x]));
   const rows=s.groups.map(g=>({...g,reviewable:pilotProject(g.path),review:byPath.get(g.path)||null,decision:archiveDecision(g,byPath.get(g.path),s)}));
   const complete=!(s.errors||s.skipped_links||s.skipped_special)||false,stale=Date.now()-Date.parse(s.finished_at)>2*DAY;
-  return reply({allocation:LIMIT,target:TARGET,indexed,snapshot:{...s,groups:rows,complete,stale}});
+  return reply({allocation:LIMIT,target:TARGET,indexed,archive_indexed,archive_snapshot,snapshot:{...s,groups:rows,complete,stale}});
  }
  return reply({error:'Not found'},404);
 }

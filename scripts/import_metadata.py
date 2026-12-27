@@ -4,6 +4,7 @@ import argparse,csv,getpass,json,os,re,sys
 from pathlib import Path
 from urllib.parse import urlsplit
 from import_manifest import send
+from media_scope import ROOTS
 
 FIELDS=["asset_key","source_path","display_name","project","series","companies","people_filmed","candidate_people","project_people","videographer","location","content_type","production_stage","recording_date","keywords","review_status","evidence"]
 LIMITS={k:512 for k in FIELDS}
@@ -26,7 +27,7 @@ def read_rows(path):
                 r[k]=v
             if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,127}/\d{1,20}:\d{1,20}",r["asset_key"]):raise ValueError(f"Row {n}: invalid asset key")
             if r["asset_key"] in seen:raise ValueError(f"Row {n}: duplicate asset key")
-            if not r["source_path"].startswith(("/Energy/Energy Voice/","/Energy/EFWD/")) or not r["display_name"]:raise ValueError(f"Row {n}: invalid path or display name")
+            if not r["source_path"].startswith(ROOTS.get(r["asset_key"].split("/")[0],())) or not r["display_name"]:raise ValueError(f"Row {n}: invalid path or display name")
             if r["review_status"] not in ("automatic","needs_review","verified"):raise ValueError(f"Row {n}: invalid review status")
             if r["people_filmed"] and r["review_status"]!="verified":raise ValueError(f"Row {n}: confirmed people require review_status=verified")
             if r["recording_date"] and not re.fullmatch(r"\d{4}-\d{2}-\d{2}",r["recording_date"]):raise ValueError(f"Row {n}: dates must be YYYY-MM-DD (format column as text)")
